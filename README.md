@@ -16,7 +16,7 @@ cobertos na captura do Coordenador; a captura da interface web vai como
 enviada pelo autor, com o endereço da rede local dele visível. A captura
 do menu lateral é da 0.7.4-teste; o layout é o mesmo na versão atual.)*
 
-> **Estado: beta de teste (0.7.6-teste).** Projeto pessoal, testado em
+> **Estado: beta de teste (0.8.0-teste).** Projeto pessoal, testado em
 > poucos aparelhos. Use por sua conta e risco.
 
 ## Como funciona
@@ -37,6 +37,14 @@ do menu lateral é da 0.7.4-teste; o layout é o mesmo na versão atual.)*
 - **Aba Imagem**: geração de imagem local com
   [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)
   embutido, rodando inteira no coordenador.
+- **Voz falada offline embutida**: botão **Ouvir** em cada resposta
+  do Chat (app e interface web) e opção "Falar respostas
+  automaticamente" nos Ajustes. Motor
+  [MOSS-TTS-Nano](https://github.com/OpenMOSS/MOSS-TTS-Nano)
+  quantizado rodando no ONNX Runtime dentro do app, voz Adam,
+  normalização pt-BR própria — sem baixar nada depois. Isso deixa
+  o APK bem maior (~228 MiB) e usa ~182 MB a mais em disco na
+  primeira utilização (extração dos modelos).
 - **Conectores**: ferramentas locais (busca web sem chave, calculadora,
   data/hora, leitura de documento anexado) e servidores **MCP** da
   rede local, sempre com cartão de aprovação antes de executar.
@@ -107,9 +115,14 @@ export ANDROID_NDK_HOME=/caminho/do/ndk/28.x
 
 O script baixa e compila os motores nativos pinados (llama.cpp
 v1.2.0, stable-diffusion.cpp commit `baf7eda`, whatsmeow via
-`whatsapp/go.mod`), coloca os binários em `app/src/main/jniLibs/` e
-gera `Constelacao-teste.apk` na raiz. A primeira compilação demora e
-baixa alguns GB de fonte/toolchain.
+`whatsapp/go.mod`), prepara a voz falada embutida (ONNX Runtime
+1.20.0 pinado por SHA-256 e `tools/preparar_voz.py` baixando os
+modelos do MOSS-TTS-Nano do Hugging Face pinados por SHA-256 e
+quantizando para `app/src/main/assets/voz` — pede python3 com
+venv; o script cria `native/voz-venv` com onnx + numpy), coloca os
+binários em `app/src/main/jniLibs/` e gera `Constelacao-teste.apk`
+na raiz. A primeira compilação demora e baixa alguns GB de
+fonte/toolchain/modelos.
 
 ## Licença e créditos
 
@@ -122,6 +135,11 @@ com as licenças dos demais componentes:
 - [whatsmeow](https://github.com/tulir/whatsmeow) — MPL-2.0
   (+ `mattn/go-sqlite3` MIT, `skip2/go-qrcode` MIT e dependências
   indiretas pinadas em `whatsapp/go.mod`)
+- [MOSS-TTS-Nano](https://github.com/OpenMOSS/MOSS-TTS-Nano) —
+  Apache-2.0; modelos ONNX quantizados embutidos para a voz falada
+  offline (só a voz Adam).
+- [ONNX Runtime](https://github.com/microsoft/onnxruntime) — MIT;
+  AAR Android 1.20.0 pinado, só jar + `.so` arm64 no APK.
 - [federated-inference](https://github.com/erik4444/federated-inference)
   — MIT; nenhum código copiado, o desenho coordenador + trabalhadores
   via llama.cpp RPC foi inspirado nele e reimplementado aqui.

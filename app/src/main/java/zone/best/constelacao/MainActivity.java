@@ -298,6 +298,26 @@ public class MainActivity extends Activity {
             catch (InterruptedException ignored) {}
             return result[0];
         }
+        // Voz falada offline embutida: Ouvir na resposta + automático.
+        @JavascriptInterface public String setVoiceAuto(boolean on) {
+            return engine.setVoiceAutoSpeak(on);
+        }
+        @JavascriptInterface public String speak(final String id, final String text) {
+            return engine.speak(id, text, (vid, phase, error) -> {
+                try {
+                    org.json.JSONObject o = new org.json.JSONObject()
+                            .put("id", vid).put("phase", phase)
+                            .put("error", error == null ? "" : error);
+                    final String js = "window.onVoiceEvent && window.onVoiceEvent("
+                            + org.json.JSONObject.quote(o.toString()) + ")";
+                    runOnUiThread(() -> web.evaluateJavascript(js, null));
+                } catch (Exception ignored) {}
+            });
+        }
+        @JavascriptInterface public String stopVoice() {
+            engine.stopVoice();
+            return "ok";
+        }
         @JavascriptInterface public String setPerf(String threadsMode, int threads,
                                                    String backend, String gpuLayers) {
             return engine.setPerf(threadsMode, threads, backend, gpuLayers);

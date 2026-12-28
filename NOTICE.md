@@ -14,6 +14,8 @@ licenças:
 | `mattn/go-sqlite3` | sessão do WhatsApp | MIT |
 | `skip2/go-qrcode` | QR de pareamento | MIT |
 | Demais dependências Go indiretas | — | versões e licenças nos módulos pinados em `whatsapp/go.mod`/`go.sum` |
+| [MOSS-TTS-Nano](https://github.com/OpenMOSS/MOSS-TTS-Nano) (modelos ONNX pinados por SHA-256 em `tools/preparar_voz.py`, quantizados) | voz falada offline embutida (voz Adam) | Apache-2.0 |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.20.0 (AAR Android pinado por SHA-256 no `build.sh`) | motor da voz falada | MIT |
 | [federated-inference](https://github.com/erik4444/federated-inference) | inspiração do desenho; **nenhum código copiado** | MIT |
 
 Como o binário do motor WhatsApp inclui código GPL-3.0 (libsignal), o

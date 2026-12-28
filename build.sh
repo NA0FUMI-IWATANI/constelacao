@@ -7,7 +7,9 @@
 # app cai para CPU). libvulkan.so é do sistema no aparelho,
 # não entra no APK) e glslc do shader-tools do NDK para os shaders.
 # ggml-vulkan pede Vulkan 1.2+ no aparelho; sem isso o app cai p/ CPU.
-# 3) APK via Gradle offline, chave debug padrão do Android
+# 3) voz falada offline: MOSS-TTS-Nano quantizado em assets/voz +
+#    ONNX Runtime Android arm64 pinado (jar + .so)
+# 4) APK via Gradle offline, chave debug padrão do Android
 set -euo pipefail
 PROJ="$(cd "$(dirname "$0")" && pwd)"
 NDK="${ANDROID_NDK_HOME:?defina ANDROID_NDK_HOME (NDK 28)}"
@@ -121,6 +123,41 @@ if [ ! -f "$PROJ/native/libwhatsapp.so" ] || [ "$PROJ/whatsapp/main.go" -nt "$PR
     -o "$PROJ/native/libwhatsapp.so" .)
 fi
 
+# --- voz falada offline: MOSS-TTS-Nano quantizado + ONNX Runtime ---
+# Tudo dentro do APK, nada baixa depois no aparelho: modelos
+# quantizados em assets/voz (tools/preparar_voz.py baixa os originais
+# do Hugging Face pinados por SHA-256, quantiza e extrai só a voz
+# Adam) e ONNX Runtime Android arm64 pinado do Maven Central.
+ORT_AAR="$PROJ/native/ort/onnxruntime-android-1.20.0.aar"
+ORT_SHA="07a8f71ef890afed8c6087a56220e6d558a492804276ee2dd7cb7f6262242027"
+if [ ! -f "$ORT_AAR" ] || ! echo "$ORT_SHA  $ORT_AAR" | sha256sum -c - >/dev/null 2>&1; then
+  mkdir -p "$PROJ/native/ort"
+  curl -sL -o "$ORT_AAR" \
+    https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.20.0/onnxruntime-android-1.20.0.aar
+  echo "$ORT_SHA  $ORT_AAR" | sha256sum -c -
+fi
+mkdir -p "$PROJ/app/libs"
+python3 - "$ORT_AAR" "$PROJ" <<'PYEOF'
+import shutil, sys, zipfile
+aar, proj = sys.argv[1], sys.argv[2]
+z = zipfile.ZipFile(aar)
+with z.open("classes.jar") as src, open(f"{proj}/app/libs/onnxruntime.jar", "wb") as dst:
+    shutil.copyfileobj(src, dst)
+for name in ("libonnxruntime.so", "libonnxruntime4j_jni.so"):
+    with z.open(f"jni/arm64-v8a/{name}") as src, \
+         open(f"{proj}/native/ort/{name}", "wb") as dst:
+        shutil.copyfileobj(src, dst)
+PYEOF
+if [ ! -f "$PROJ/app/src/main/assets/voz/voz.json" ]; then
+  if [ ! -x "$PROJ/native/voz-venv/bin/python" ]; then
+    python3 -m venv "$PROJ/native/voz-venv"
+    "$PROJ/native/voz-venv/bin/pip" install -q "onnx==1.24.0" numpy
+  fi
+  "$PROJ/native/voz-venv/bin/python" "$PROJ/tools/preparar_voz.py" \
+    "$PROJ/native/voz-modelos" "$PROJ/app/src/main/assets/voz"
+fi
+ls -la "$PROJ/app/src/main/assets/voz"
+
 # Executáveis entram como lib*.so em jniLibs para serem extraídos ao
 # nativeLibraryDir (único lugar de onde o Android deixa executar).
 JNI="$PROJ/app/src/main/jniLibs/arm64-v8a"
@@ -131,10 +168,18 @@ cp "$BIN/llama-server"    "$JNI/libllama-server.so"
 cp "$PROJ/native/libwhatsapp.so" "$JNI/libwhatsapp.so"
 cp "$PROJ/native/build-sd-android/bin/sd-cli"    "$JNI/libsd-cli.so"
 cp "$PROJ/native/build-sd-android-vk/bin/sd-cli" "$JNI/libsd-cli-vk.so"
+cp "$PROJ/native/ort/libonnxruntime.so" "$JNI/libonnxruntime.so"
+cp "$PROJ/native/ort/libonnxruntime4j_jni.so" "$JNI/libonnxruntime4j_jni.so"
 for lib in "$BIN"/lib*.so; do cp "$lib" "$JNI/"; done
-# Strip: sem isso o libllama.so sozinho passa de 50 MB.
+# Strip: sem isso o libllama.so sozinho passa de 50 MB. WhatsApp (Go)
+# e ONNX Runtime (pré-compilado oficial) ficam como vieram.
 STRIP="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-for lib in "$JNI"/*.so; do [ "$(basename "$lib")" = "libwhatsapp.so" ] || "$STRIP" "$lib"; done
+for lib in "$JNI"/*.so; do
+  case "$(basename "$lib")" in
+    libwhatsapp.so|libonnxruntime.so|libonnxruntime4j_jni.so) ;;
+    *) "$STRIP" "$lib" ;;
+  esac
+done
 ls -la "$JNI"
 
 # --- APK ---

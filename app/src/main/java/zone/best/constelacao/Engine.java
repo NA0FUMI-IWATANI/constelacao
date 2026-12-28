@@ -123,6 +123,11 @@ public class Engine {
     // e WhatsApp (fase 2, motor whatsmeow embutido).
     private final Connectors connectors;
     private final WhatsApp whatsapp;
+    // Voz falada offline embutida (MOSS-TTS-Nano, voz Adam): motor e
+    // modelos dentro do APK, nada baixa depois. Falar automático
+    // nasce desligado e fica salvo neste aparelho.
+    private final Voice voice;
+    private volatile boolean voiceAutoSpeak = false;
     private ServerSocket controlServer;
     private DatagramSocket discoverySocket;
     private final ExecutorService pool = Executors.newCachedThreadPool();
@@ -130,6 +135,7 @@ public class Engine {
 
     private Engine(Context c) {
         ctx = c;
+        voice = new Voice(ctx, this::log, this::effectiveThreads);
         connectors = new Connectors(ctx, this::log);
         whatsapp = new WhatsApp(ctx, this::log);
         connectors.setWhatsApp(whatsapp);
@@ -167,6 +173,7 @@ public class Engine {
             modelPath = "";
         }
         requirePairCode = prefs.getBoolean("requirePairCode", true);
+        voiceAutoSpeak = prefs.getBoolean("voiceAutoSpeak", false);
         perfThreadsMode = prefs.getString("perfThreadsMode", "auto");
         perfThreads = prefs.getInt("perfThreads", 4);
         perfBackend = prefs.getString("perfBackend", "auto");
@@ -1024,6 +1031,36 @@ public class Engine {
         return out.toString();
     }
 
+    // ---------- Voz falada (offline, embutida) ----------
+    public boolean voiceAutoSpeak() { return voiceAutoSpeak; }
+
+    public String setVoiceAutoSpeak(boolean on) {
+        voiceAutoSpeak = on;
+        ctx.getSharedPreferences("constelacao", Context.MODE_PRIVATE).edit()
+                .putBoolean("voiceAutoSpeak", on)
+                .apply();
+        log("voz: falar respostas automaticamente " + (on ? "LIGADO" : "desligado"));
+        return "ok";
+    }
+
+    public boolean hasVoice() { return voice.hasEmbeddedAssets(); }
+    public String voiceState() { return voice.stateLabel(); }
+
+    /** Chat do app: gera e toca neste aparelho; fases voltam para a
+     *  página em window.onVoiceEvent (gerando/falando/fim/erro). */
+    public String speak(String id, String text, Voice.Listener listener) {
+        return voice.speakAsync(id, text, listener);
+    }
+
+    public void stopVoice() { voice.stop(); }
+
+    /** Interface web: gera no coordenador e devolve WAV mono para o
+     *  navegador tocar. Bloqueia a thread do pedido; parar vem de
+     *  /api/voz/parar ou do navegador desistir. */
+    public byte[] synthesizeVoiceWav(String text) throws Exception {
+        return voice.synthesizeWav(text);
+    }
+
     /** Estado que a página web mostra depois da chave: modelo,
      *  trabalhadores pareados e desempenho efetivo. Sem código de
      *  pareamento de trabalhador nem log. */
@@ -1051,6 +1088,9 @@ public class Engine {
             }
             o.put("workers", ws);
             o.put("connectorsSummary", connectors.summary());
+            o.put("voiceAutoSpeak", voiceAutoSpeak);
+            o.put("hasVoice", hasVoice());
+            o.put("voiceState", voiceState());
             return o.toString();
         } catch (Exception e) {
             return "{\"error\":\"estado: " + e.getMessage() + "\"}";
@@ -2403,6 +2443,9 @@ public class Engine {
             String[] anexos = anexosDir.list();
             o.put("anexosDir", anexosDir.getAbsolutePath());
             o.put("anexosCount", anexos != null ? anexos.length : 0);
+            o.put("voiceAutoSpeak", voiceAutoSpeak);
+            o.put("hasVoice", hasVoice());
+            o.put("voiceState", voiceState());
             o.put("connectors", connectors.stateJson());
             o.put("connectorsDiag", connectors.diagSummary());
             o.put("defaultNetwork", defaultNetworkLabel());

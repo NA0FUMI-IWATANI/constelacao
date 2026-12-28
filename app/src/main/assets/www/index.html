@@ -197,6 +197,18 @@
     -webkit-backdrop-filter: blur(14px) saturate(150%);
   }
   .msg .meta { display: block; margin-top: 8px; font-size: 12.5px; color: #93c5fd; }
+  .msgFoot { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+  .msgFoot .meta { margin-top: 0; }
+  .voiceBtn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+    border-radius: 999px; border: 1px solid rgba(147,197,253,.5);
+    background: rgba(37,99,235,.22); color: #dbeafe; font-family: inherit;
+    font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .voiceBtn:active { background: rgba(37,99,235,.45); }
+  .voiceBtn.busy { border-color: rgba(251,191,36,.65); color: #fde68a; }
+  .voiceBtn svg { margin: 0; flex: none; }
+  .voiceErr { display: block; margin-top: 8px; font-size: 13px; color: #fca5a5; line-height: 1.5; }
   .msg.error { border-color: rgba(252,165,165,.6); color: #fecaca; }
   .msg.note {
     align-self: center; max-width: 94%; font-size: 13px; color: #fde68a; text-align: center;
@@ -716,6 +728,22 @@
     <p class="sub" id="pNotice"></p>
   </div>
   <div class="glass">
+    <h2>Voz falada</h2>
+    <p class="sub">A Constelação lê as respostas em voz alta com a voz <b>Adam</b> do MOSS-TTS-Nano, <b>100% offline e embutida no app</b> — sem baixar nada depois e sem sair do aparelho. Toque em <b>Ouvir</b> em qualquer resposta do Chat, ou ligue para falar sozinha ao terminar de responder. A geração roda na CPU deste aparelho e pode demorar alguns segundos; dá para parar no próprio botão.</p>
+    <div class="connRow" style="border-top:none">
+      <div class="connInfo">
+        <div class="connName">Falar respostas automaticamente</div>
+        <div class="connDesc">Nasce desligado. Vale para o Chat do app e para a interface web.</div>
+        <div class="connStatus" id="voiceAutoStatus">Desligado — só quando tocar em Ouvir</div>
+      </div>
+      <label class="switch" aria-label="Falar respostas automaticamente">
+        <input type="checkbox" id="voiceAuto" onchange="toggleVoiceAuto(this.checked)">
+        <span class="track"></span>
+      </label>
+    </div>
+    <div class="row"><span>Motor de voz</span><span id="voiceEngineState">—</span></div>
+  </div>
+  <div class="glass">
     <h2>Segundo plano</h2>
     <p class="sub">O cluster já roda com serviço em primeiro plano e wake lock, mas a otimização de bateria do Android ainda pode matar o processo em uso longo, com a tela apagada. Liberar o app dela ajuda o trabalhador e o coordenador a ficarem vivos.</p>
     <div class="row" style="margin-top:10px"><span>Otimização de bateria</span><span id="battOptState">—</span></div>
@@ -736,7 +764,7 @@
 <div class="glass">
     <h2>Diagnóstico</h2>
     <p class="sub" style="margin-bottom:8px">Print desta tela é o relatório de bug.</p>
-    <div class="row"><span>Versão</span><span>0.7.6-teste</span></div>
+    <div class="row"><span>Versão</span><span>0.8.0-teste</span></div>
     <div class="row"><span>Código para parear neste aparelho</span><span id="dRequireCode">—</span></div>
     <div class="row"><span>Modo do último pareamento</span><span id="dPairMode">—</span></div>
     <div class="row"><span>Otimização de bateria</span><span id="dBattOpt">—</span></div>
@@ -761,6 +789,7 @@
     <div class="row"><span>Motor trabalhador (rpc-server)</span><span id="dRpc">—</span></div>
     <div class="row"><span>Motor coordenador (llama-server)</span><span id="dLlama">—</span></div>
     <div class="row"><span>Motor de imagem (stable-diffusion.cpp)</span><span id="dSd">—</span></div>
+    <div class="row"><span>Voz falada (MOSS-TTS-Nano, Adam)</span><span id="dVoice">—</span></div>
     <div class="row"><span>Modelo de imagem</span><span id="dImageModel">—</span></div>
     <div class="row"><span>Imagem</span><span id="dImageState">—</span></div>
     <div class="row"><span>Último erro</span><span id="dError">nenhum</span></div>
@@ -1311,6 +1340,84 @@ function appHistoryForWire() {
     return { role: m.role, content: text + '\n[foto enviada antes nesta conversa]' };
   });
 }
+/* ---------- Voz falada (offline, embutida) ---------- */
+const VOICE_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+const VOICE_STOP_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+let voiceSeq = 0;
+let voiceActive = null; // {id, btn, errEl, started, timer}
+function voiceBtnLabel(btn, mode, extra) {
+  if (mode === 'busy') btn.innerHTML = VOICE_STOP_ICON + '<span>Parar' + (extra ? ' · ' + extra : '') + '</span>';
+  else btn.innerHTML = VOICE_ICON + '<span>Ouvir</span>';
+  btn.classList.toggle('busy', mode === 'busy');
+}
+function addVoiceButton(bubble, text) {
+  if (!text || !text.trim()) return null;
+  const foot = document.createElement('div');
+  foot.className = 'msgFoot';
+  const btn = document.createElement('button');
+  btn.className = 'voiceBtn';
+  btn.setAttribute('aria-label', 'Ouvir esta resposta');
+  voiceBtnLabel(btn, 'idle');
+  const err = document.createElement('span');
+  err.className = 'voiceErr hidden';
+  btn.onclick = () => {
+    if (voiceActive && voiceActive.btn === btn) { stopVoiceUi(); return; }
+    speakText(btn, err, text);
+  };
+  foot.appendChild(btn);
+  bubble.appendChild(foot);
+  bubble.appendChild(err);
+  return btn;
+}
+function speakText(btn, errEl, text) {
+  if (voiceActive) stopVoiceUi(true);
+  const id = 'v' + (++voiceSeq);
+  errEl.classList.add('hidden'); errEl.textContent = '';
+  voiceActive = { id, btn, errEl, started: performance.now(), timer: null };
+  voiceBtnLabel(btn, 'busy', 'gerando voz…');
+  voiceActive.timer = setInterval(() => {
+    if (!voiceActive || voiceActive.id !== id) return;
+    const sec = Math.floor((performance.now() - voiceActive.started) / 1000);
+    voiceBtnLabel(btn, 'busy', (voiceActive.phase === 'falando' ? 'falando' : 'gerando voz') + ' · ' + sec + 's');
+  }, 500);
+  let r = '';
+  try { r = Android.speak(id, text); } catch (e) { r = 'Erro ao chamar a voz: ' + e.message; }
+  if (r !== 'ok') voiceDone(id, false, r || 'a voz não respondeu');
+}
+function stopVoiceUi(silent) {
+  try { Android.stopVoice(); } catch (e) {}
+  if (voiceActive && !silent) voiceDone(voiceActive.id, true, '');
+  else if (voiceActive) { clearInterval(voiceActive.timer); voiceBtnLabel(voiceActive.btn, 'idle'); voiceActive = null; }
+}
+function voiceDone(id, ok, error) {
+  if (!voiceActive || voiceActive.id !== id) return;
+  clearInterval(voiceActive.timer);
+  voiceBtnLabel(voiceActive.btn, 'idle');
+  if (!ok && error) {
+    voiceActive.errEl.textContent = 'Não consegui gerar a voz: ' + error
+      + ' Toque em Ouvir para tentar de novo; se repetir, print do Diagnóstico.';
+    voiceActive.errEl.classList.remove('hidden');
+  }
+  voiceActive = null;
+  refresh();
+}
+window.onVoiceEvent = function (json) {
+  let d = {};
+  try { d = JSON.parse(json); } catch (e) { return; }
+  if (!voiceActive || d.id !== voiceActive.id) return;
+  if (d.phase === 'falando') {
+    voiceActive.phase = 'falando';
+    voiceBtnLabel(voiceActive.btn, 'busy', 'falando');
+  } else if (d.phase === 'fim') voiceDone(d.id, true, '');
+  else if (d.phase === 'erro') voiceDone(d.id, false, d.error || 'erro desconhecido');
+  else if (d.phase === 'parada') voiceDone(d.id, true, '');
+};
+function toggleVoiceAuto(on) {
+  let r = '';
+  try { r = Android.setVoiceAuto(on); } catch (e) { r = e.message; }
+  if (r !== 'ok') alert('Não consegui salvar a opção de voz: ' + r);
+  refresh();
+}
 async function sendAppChat() {
   const q = document.getElementById('appChatIn').value.trim();
   const list = appPending.slice();
@@ -1374,7 +1481,10 @@ window.onAppChatDone = function (json) {
       meta.className = 'meta';
       meta.textContent = (tps ? '≈ ' + Number(tps).toFixed(1) + ' tokens/s · ' : '')
         + ((performance.now() - appStarted) / 1000).toFixed(1) + 's no total';
-      appBubble.appendChild(meta);
+      const voiceBtn = addVoiceButton(appBubble, appAnswer);
+      const foot = appBubble.querySelector('.msgFoot');
+      if (foot) foot.appendChild(meta); else appBubble.appendChild(meta);
+      if (voiceBtn && S && S.voiceAutoSpeak) voiceBtn.click();
     } else {
       appBubble.className = 'msg assistant error';
       appBubble.textContent = 'Erro: ' + (d.error || 'erro desconhecido no chat');
@@ -1986,6 +2096,17 @@ function refresh() {
     }
     perfUi();
   }
+  const voiceAuto = !!S.voiceAutoSpeak;
+  const voiceAutoEl = document.getElementById('voiceAuto');
+  if (document.activeElement !== voiceAutoEl) voiceAutoEl.checked = voiceAuto;
+  document.getElementById('voiceAutoStatus').textContent = voiceAuto
+    ? 'Ligado — fala ao terminar cada resposta'
+    : 'Desligado — só quando tocar em Ouvir';
+  document.getElementById('voiceAutoStatus').className =
+    'connStatus' + (voiceAuto ? ' ok' : '');
+  document.getElementById('voiceEngineState').textContent = S.voiceState || '—';
+  document.getElementById('dVoice').textContent = (S.hasVoice ? 'embutida · ' : 'NÃO embutida neste APK · ')
+    + (S.voiceState || '—') + (voiceAuto ? ' · falar automático ligado' : '');
   document.getElementById('dImageModel').textContent = S.imageModelName || 'nenhum';
   document.getElementById('dImageState').textContent = (S.imageState || '—')
     + (S.imageGenerating ? ' · ' + (S.imageElapsedSec || 0) + 's' : '');

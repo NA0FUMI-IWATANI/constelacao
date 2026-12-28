@@ -95,6 +95,18 @@
     -webkit-backdrop-filter: blur(14px) saturate(150%);
   }
   .msg .meta { display: block; margin-top: 8px; font-size: 12.5px; color: #93c5fd; }
+  .msgFoot { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+  .msgFoot .meta { margin-top: 0; }
+  .voiceBtn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+    border-radius: 999px; border: 1px solid rgba(147,197,253,.5);
+    background: rgba(37,99,235,.22); color: #dbeafe; font-family: inherit;
+    font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .voiceBtn:active { background: rgba(37,99,235,.45); }
+  .voiceBtn.busy { border-color: rgba(251,191,36,.65); color: #fde68a; }
+  .voiceBtn svg { margin: 0; flex: none; }
+  .voiceErr { display: block; margin-top: 8px; font-size: 13px; color: #fca5a5; line-height: 1.5; }
   .msg.error { border-color: rgba(252,165,165,.6); color: #fecaca; }
   #emptyHint { margin: auto 0; text-align: center; color: #7ea8dd; font-size: 14.5px; padding: 26px 10px; line-height: 1.6; }
   #composer { margin-top: 16px; display: flex; gap: 10px; align-items: flex-end; }
@@ -237,6 +249,7 @@
       <span>Motor: <b id="barEngine">—</b></span>
       <span>Conectores: <b id="barConnectors">—</b></span>
       <span class="spacer"></span>
+      <button class="smallBtn" id="btnVoiceAuto" onclick="toggleVoiceAutoWeb()">Voz automática: desligada</button>
       <button class="smallBtn" onclick="clearChat()">Limpar conversa</button>
       <button class="smallBtn" onclick="leave()">Sair</button>
     </div>
@@ -355,6 +368,8 @@ function applyStatus(s) {
   $('barEngine').textContent = (s.effectiveBackend || 'CPU') + ' · '
     + (s.effectiveThreads || '?') + ' threads';
   $('barConnectors').textContent = s.connectorsSummary || 'nenhum ligado';
+  voiceAutoWeb = !!s.voiceAutoSpeak;
+  $('btnVoiceAuto').textContent = 'Voz automática: ' + (voiceAutoWeb ? 'ligada' : 'desligada');
   $('statusLine').textContent = s.llamaRunning
     ? '● ' + (s.coordState || s.mode || 'coordenador')
     : '● nenhum modelo carregado — escolha um modelo GGUF no app do '
@@ -362,6 +377,7 @@ function applyStatus(s) {
 }
 
 function leave() {
+  stopVoiceWeb();
   KEY = '';
   sessionStorage.removeItem('constelacaoKey');
   clearInterval(statusTimer);
@@ -730,6 +746,111 @@ async function decideTool(id, approved, btns) {
   }
 }
 
+/* ---------- Voz falada (gerada no coordenador, offline) ---------- */
+let voiceAutoWeb = false;
+let voiceWeb = null; // {btn, errEl, audio, abort, timer, started}
+const VOICE_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+const VOICE_STOP_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+function voiceBtnLabel(btn, busy, extra) {
+  btn.innerHTML = busy
+    ? VOICE_STOP_ICON + '<span>Parar' + (extra ? ' · ' + extra : '') + '</span>'
+    : VOICE_ICON + '<span>Ouvir</span>';
+  btn.classList.toggle('busy', !!busy);
+}
+function addVoiceButton(bubble, text) {
+  if (!text || !text.trim()) return null;
+  const foot = document.createElement('div');
+  foot.className = 'msgFoot';
+  const btn = document.createElement('button');
+  btn.className = 'voiceBtn';
+  btn.setAttribute('aria-label', 'Ouvir esta resposta');
+  voiceBtnLabel(btn, false);
+  const err = document.createElement('span');
+  err.className = 'voiceErr hidden';
+  btn.onclick = () => {
+    if (voiceWeb && voiceWeb.btn === btn) { stopVoiceWeb(); return; }
+    speakWeb(btn, err, text);
+  };
+  foot.appendChild(btn);
+  bubble.appendChild(foot);
+  bubble.appendChild(err);
+  return btn;
+}
+function stopVoiceWeb() {
+  if (!voiceWeb) return;
+  const v = voiceWeb;
+  voiceWeb = null;
+  clearInterval(v.timer);
+  if (v.abort) { try { v.abort.abort(); } catch (e) {} }
+  if (v.audio) { try { v.audio.pause(); } catch (e) {} }
+  if (v.url) URL.revokeObjectURL(v.url);
+  voiceBtnLabel(v.btn, false);
+  fetch('/api/voz/parar', { method: 'POST', headers: authHeaders() }).catch(() => {});
+}
+async function speakWeb(btn, errEl, text) {
+  if (voiceWeb) stopVoiceWeb();
+  errEl.classList.add('hidden'); errEl.textContent = '';
+  const abort = new AbortController();
+  const v = { btn, errEl, abort, audio: null, url: '', started: performance.now(), timer: null };
+  voiceWeb = v;
+  voiceBtnLabel(btn, true, 'gerando voz…');
+  v.timer = setInterval(() => {
+    if (voiceWeb !== v) return;
+    const sec = Math.floor((performance.now() - v.started) / 1000);
+    voiceBtnLabel(btn, true, (v.audio ? 'falando' : 'gerando voz') + ' · ' + sec + 's');
+  }, 500);
+  try {
+    const r = await fetch('/api/voz', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+      body: JSON.stringify({ text }),
+      signal: abort.signal
+    });
+    if (voiceWeb !== v) return;
+    if (!r.ok) {
+      let detail = '';
+      try { detail = (await r.json()).error || ''; } catch (e) {}
+      throw new Error(detail || ('o coordenador respondeu HTTP ' + r.status));
+    }
+    const blob = await r.blob();
+    if (voiceWeb !== v) return;
+    v.url = URL.createObjectURL(blob);
+    v.audio = new Audio(v.url);
+    voiceBtnLabel(btn, true, 'falando');
+    v.audio.onended = () => { if (voiceWeb === v) stopVoiceWeb(); };
+    v.audio.onerror = () => {
+      if (voiceWeb === v) {
+        errEl.textContent = 'Não consegui tocar o áudio neste navegador. Toque em Ouvir para tentar de novo.';
+        errEl.classList.remove('hidden');
+        stopVoiceWeb();
+      }
+    };
+    await v.audio.play();
+  } catch (e) {
+    if (voiceWeb !== v) return;
+    if (e.name !== 'AbortError') {
+      errEl.textContent = 'Não consegui gerar a voz: ' + e.message
+        + ' Toque em Ouvir para tentar de novo; se repetir, confira o Diagnóstico no app.';
+      errEl.classList.remove('hidden');
+    }
+    stopVoiceWeb();
+  }
+}
+async function toggleVoiceAutoWeb() {
+  const next = !voiceAutoWeb;
+  try {
+    const r = await fetch('/api/voz/auto', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+      body: JSON.stringify({ enabled: next })
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    voiceAutoWeb = next;
+    $('btnVoiceAuto').textContent = 'Voz automática: ' + (next ? 'ligada' : 'desligada');
+  } catch (e) {
+    showNotice('Não consegui salvar a opção de voz: ' + e.message);
+  }
+}
 async function sendChat() {
   const q = $('chatIn').value.trim();
   const list = pending.slice();
@@ -820,7 +941,10 @@ async function sendChat() {
     meta.className = 'meta';
     meta.textContent = (tps ? '≈ ' + tps.toFixed(1) + ' tokens/s · ' : '')
       + ((performance.now() - started) / 1000).toFixed(1) + 's no total';
-    bubble.appendChild(meta);
+    const voiceBtn = addVoiceButton(bubble, answer);
+    const foot = bubble.querySelector('.msgFoot');
+    if (foot) foot.appendChild(meta); else bubble.appendChild(meta);
+    if (voiceBtn && voiceAutoWeb) voiceBtn.click();
   } catch (e) {
     bubble.className = 'msg assistant error';
     bubble.textContent = 'Erro: ' + e.message;

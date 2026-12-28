@@ -290,7 +290,9 @@ public class WebChatServer {
         // grandes, e corpo sem chave nem entra na memória. Sem ler o
         // corpo não dá para reaproveitar a conexão: fecha.
         boolean apiPath = path.equals("/api/status") || path.equals("/api/chat")
-                || path.equals("/api/anexo") || path.equals("/api/ferramenta/aprovar");
+                || path.equals("/api/anexo") || path.equals("/api/ferramenta/aprovar")
+                || path.equals("/api/voz") || path.equals("/api/voz/parar")
+                || path.equals("/api/voz/auto");
         if (apiPath && !authorized(ip, headers)) {
             sendJson(out, 401, errorJson("chave errada ou ausente"), false);
             return false;
@@ -347,6 +349,19 @@ public class WebChatServer {
                 if (!"POST".equals(method)) { sendText(out, 405, "text/plain", "use POST", keepAlive); return keepAlive; }
                 anexo(out, headers, body, ip, keepAlive);
                 return keepAlive;
+            case "/api/voz":
+                if (!"POST".equals(method)) { sendText(out, 405, "text/plain", "use POST", keepAlive); return keepAlive; }
+                voz(out, body, ip, keepAlive);
+                return keepAlive;
+            case "/api/voz/parar":
+                if (!"POST".equals(method)) { sendText(out, 405, "text/plain", "use POST", keepAlive); return keepAlive; }
+                engine.stopVoice();
+                sendJson(out, 200, "{\"ok\":true}", keepAlive);
+                return keepAlive;
+            case "/api/voz/auto":
+                if (!"POST".equals(method)) { sendText(out, 405, "text/plain", "use POST", keepAlive); return keepAlive; }
+                vozAuto(out, body, keepAlive);
+                return keepAlive;
             case "/api/ferramenta/aprovar":
                 if (!"POST".equals(method)) { sendText(out, 405, "text/plain", "use POST", keepAlive); return keepAlive; }
                 approveTool(out, body, ip, keepAlive);
@@ -359,6 +374,47 @@ public class WebChatServer {
     private String timeNow() {
         return new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT)
                 .format(new java.util.Date());
+    }
+
+    /** Voz falada da página web: gera no coordenador (offline,
+     *  embutida) e devolve WAV para o navegador tocar. Atrás da
+     *  mesma chave; texto com teto para não travar o aparelho. */
+    private void voz(OutputStream out, byte[] body, String ip, boolean keepAlive)
+            throws IOException {
+        String text;
+        try {
+            text = new JSONObject(new String(body, StandardCharsets.UTF_8))
+                    .optString("text", "");
+        } catch (Exception e) {
+            sendJson(out, 400, errorJson("pedido de voz inválido"), keepAlive);
+            return;
+        }
+        if (text.trim().isEmpty()) {
+            sendJson(out, 400, errorJson("nada para falar (texto vazio)"), keepAlive);
+            return;
+        }
+        if (text.length() > 6000) text = text.substring(0, 6000);
+        try {
+            byte[] wav = engine.synthesizeVoiceWav(text);
+            engine.log("web: voz gerada para " + ip + " (" + (wav.length / 1024) + " KB)");
+            sendBytes(out, 200, "audio/wav", wav, keepAlive);
+        } catch (Exception e) {
+            String m = e.getMessage() != null ? e.getMessage() : "erro desconhecido";
+            engine.log("erro voz web: " + m);
+            sendJson(out, 500, errorJson(m), keepAlive);
+        }
+    }
+
+    private void vozAuto(OutputStream out, byte[] body, boolean keepAlive)
+            throws IOException {
+        try {
+            boolean enabled = new JSONObject(new String(body, StandardCharsets.UTF_8))
+                    .optBoolean("enabled", false);
+            engine.setVoiceAutoSpeak(enabled);
+            sendJson(out, 200, "{\"ok\":true}", keepAlive);
+        } catch (Exception e) {
+            sendJson(out, 400, errorJson("pedido inválido"), keepAlive);
+        }
     }
 
     private boolean authorized(String ip, Map<String, String> headers) {
@@ -649,6 +705,13 @@ public class WebChatServer {
     private void sendJson(OutputStream out, int status, String json,
                           boolean keepAlive) throws IOException {
         sendText(out, status, "application/json; charset=utf-8", json, keepAlive);
+    }
+
+    private void sendBytes(OutputStream out, int status, String type, byte[] data,
+                           boolean keepAlive) throws IOException {
+        writeHeadWithLength(out, status, type, data.length, keepAlive, null);
+        out.write(data);
+        out.flush();
     }
 
     private void writeHeadWithLength(OutputStream out, int status, String type, int length,

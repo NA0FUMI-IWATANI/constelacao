@@ -10,8 +10,8 @@ android {
         applicationId = "zone.best.constelacao"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.7.6-teste"
+        versionCode = 19
+        versionName = "0.8.0-teste"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -33,4 +33,10 @@ android {
         // para o nativeLibraryDir para poderem ser executados.
         jniLibs.useLegacyPackaging = true
     }
+}
+
+dependencies {
+    // ONNX Runtime (voz falada offline): jar extraído do AAR oficial
+    // pinado pelo build.sh; o .so arm64 vai em jniLibs.
+    implementation(files("libs/onnxruntime.jar"))
 }
