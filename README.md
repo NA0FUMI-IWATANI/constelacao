@@ -6,15 +6,20 @@ trabalhadores). Junte dois ou mais celulares da gaveta e rode um modelo
 de linguagem maior do que caberia em um aparelho só — 100% local, sem
 conta, sem nuvem.
 
-| Coordenador | Chat | Interface web | Menu lateral | Conectores | Ajustes |
-|---|---|---|---|---|---|
-| <img src="docs/previas/coordenador.png" width="145" alt="Coordenador com trabalhador pareado"> | <img src="docs/previas/chat.png" width="145" alt="Aba Chat"> | <img src="docs/previas/interface-web.png" width="145" alt="Interface web de chat no navegador"> | <img src="docs/previas/menu-lateral.png" width="145" alt="Menu lateral de navegação"> | <img src="docs/previas/conectores.png" width="145" alt="Seção Conectores"> | <img src="docs/previas/ajustes.png" width="145" alt="Ajustes de desempenho e bateria"> |
-| Trabalhador pareado, modelo GGUF e interface web | Conversa com o modelo do cluster, com anexos pelo botão + | Chat no navegador, sem instalar nada | Seções do app: Chat, Coordenador, Trabalhador, Imagem, Conectores, Ajustes e Diagnóstico | WhatsApp opcional, ferramentas locais e servidores MCP, com aprovação | Threads, GPU Vulkan, NPU honesta e liberação de bateria |
+| Coordenador | Chat | Chat com voz | Interface web |
+|---|---|---|---|
+| <img src="docs/previas/coordenador.png" width="200" alt="Coordenador com trabalhador pareado"> | <img src="docs/previas/chat.png" width="200" alt="Aba Chat"> | <img src="docs/previas/chat-voz.png" width="200" alt="Chat com resposta e botão Ouvir da voz offline"> | <img src="docs/previas/interface-web.png" width="200" alt="Interface web de chat no navegador"> |
+| Trabalhador pareado, modelo GGUF e interface web | Conversa com o modelo do cluster, com anexos pelo botão + | Resposta com botão **Ouvir**: voz falada 100% offline embutida no app, sem baixar nada depois (0.8.0) | Chat no navegador, sem instalar nada |
+
+| Menu lateral | Conectores | Ajustes |
+|---|---|---|
+| <img src="docs/previas/menu-lateral.png" width="200" alt="Menu lateral de navegação"> | <img src="docs/previas/conectores.png" width="200" alt="Seção Conectores"> | <img src="docs/previas/ajustes.png" width="200" alt="Ajustes de desempenho e bateria"> |
+| Seções do app: Chat, Coordenador, Trabalhador, Imagem, Conectores, Ajustes e Diagnóstico | WhatsApp opcional, ferramentas locais e servidores MCP, com aprovação | Threads, GPU Vulkan, NPU honesta e liberação de bateria |
 
 *(Capturas reais do app em uso. Endereços e código de pareamento foram
-cobertos na captura do Coordenador; a captura da interface web vai como
-enviada pelo autor, com o endereço da rede local dele visível. A captura
-do menu lateral é da 0.7.4-teste; o layout é o mesmo na versão atual.)*
+cobertos na captura do Coordenador; as capturas da interface web e do
+chat com voz vão como enviadas pelo autor. A captura do menu lateral é
+da 0.7.4-teste; o layout é o mesmo na versão atual.)*
 
 > **Estado: beta de teste (0.8.0-teste).** Projeto pessoal, testado em
 > poucos aparelhos. Use por sua conta e risco.
