@@ -1,0 +1,1999 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Constelação</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html { height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: #eef6ff;
+    /* Casca do app em coluna com a altura real da viewport: topo
+       fixo, seção ocupando o resto e rolando por dentro. Sem isto a
+       caixa de mensagem do Chat ficava logo após o conteúdo, com um
+       vão vazio enorme abaixo (bug relatado pelo Naofumi). A altura
+       acompanha o teclado (adjustResize + visualViewport no JS). */
+    height: 100vh; height: 100dvh; height: var(--app-height, 100dvh);
+    display: flex; flex-direction: column; overflow: hidden;
+    padding: calc(18px + env(safe-area-inset-top)) 16px 0;
+    background:
+      radial-gradient(600px 420px at 15% -5%, rgba(37,99,235,.55), transparent 60%),
+      radial-gradient(700px 520px at 110% 105%, rgba(14,116,233,.40), transparent 60%),
+      linear-gradient(170deg, #071a3d 0%, #04102a 55%, #030b1f 100%);
+    background-attachment: fixed;
+  }
+  .glass {
+    background: rgba(255,255,255,.07);
+    border: 1px solid rgba(147,197,253,.35);
+    border-radius: 24px;
+    backdrop-filter: blur(18px) saturate(150%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    box-shadow: 0 12px 32px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.25);
+    padding: 18px; margin-bottom: 16px;
+  }
+  header { text-align: center; padding-top: 6px; flex: none; margin-bottom: 14px; }
+  /* Cada seção ocupa o espaço restante e rola por dentro; o topo
+     (mascote/título/estado) não rola junto. */
+  section {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  }
+  header img { width: 96px; height: 96px; object-fit: contain; }
+  h1 { font-size: 28px; letter-spacing: .3px; }
+  #statusLine { color: #93c5fd; font-size: 14px; margin-top: 4px; }
+  /* Navegação lateral (gaveta), como no app do Muse: topo limpo,
+     só botão de menu + mascote/título/estado. */
+  #btnMenu {
+    position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 14px; z-index: 40;
+    width: 48px; height: 48px; border-radius: 50%;
+    border: 1px solid rgba(147,197,253,.45); background: rgba(10,30,70,.55);
+    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    color: #dbeafe; display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 8px 20px rgba(0,0,0,.35);
+  }
+  #btnMenu svg { margin: 0; }
+  #drawerScrim {
+    position: fixed; inset: 0; z-index: 50; background: rgba(2,6,20,.62);
+    opacity: 0; pointer-events: none; transition: opacity .25s ease;
+  }
+  #drawerScrim.open { opacity: 1; pointer-events: auto; }
+  #drawer {
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 60;
+    width: min(82vw, 320px); padding: calc(22px + env(safe-area-inset-top)) 14px 20px;
+    background: linear-gradient(175deg, rgba(10,32,76,.92), rgba(4,16,42,.96));
+    border-right: 1px solid rgba(147,197,253,.35);
+    backdrop-filter: blur(22px) saturate(150%);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    box-shadow: 18px 0 44px rgba(0,0,0,.45);
+    transform: translateX(-106%); transition: transform .28s ease;
+    display: flex; flex-direction: column; overflow-y: auto;
+  }
+  #drawer.open { transform: translateX(0); }
+  #drawer h3 { font-size: 22px; margin: 2px 10px 4px; }
+  #drawer .drawerStatus { color: #93c5fd; font-size: 13.5px; line-height: 1.45; margin: 0 10px 18px; }
+  #drawer .navLabel {
+    color: #7ea8dd; font-size: 12px; font-weight: 700; letter-spacing: 1.6px;
+    margin: 14px 10px 8px;
+  }
+  #drawer nav button {
+    display: flex; align-items: center; gap: 14px; width: 100%;
+    padding: 14px 14px; margin-bottom: 4px; border-radius: 16px;
+    border: 1px solid transparent; background: transparent;
+    color: #dbeafe; font-family: inherit; font-size: 16.5px; font-weight: 600; text-align: left;
+  }
+  #drawer nav button svg { margin: 0; flex: none; }
+  #drawer nav button.active {
+    background: linear-gradient(135deg,#2563eb,#0ea5e9); color: #fff;
+    box-shadow: 0 8px 20px rgba(37,99,235,.4);
+  }
+  #drawer .drawerFoot { margin-top: auto; padding: 16px 10px 0; color: #7ea8dd; font-size: 12.5px; line-height: 1.55; }
+  #edgeZone { position: fixed; top: 0; left: 0; bottom: 0; width: 22px; z-index: 30; }
+  h2 { font-size: 18px; margin-bottom: 6px; }
+  .sub { color: #a8c8f5; font-size: 14px; line-height: 1.45; }
+  .code { font-size: 42px; font-weight: 800; letter-spacing: 10px; color: #7dd3fc; margin: 10px 0 4px; }
+  .row { display: flex; justify-content: space-between; padding: 7px 0; font-size: 15px; }
+  .row span:first-child { color: #a8c8f5; }
+  .row span:last-child { font-weight: 600; text-align: right; }
+  input[type=range] { width: 100%; accent-color: #38bdf8; margin: 10px 0 2px; }
+  input[type=text], textarea, select {
+    width: 100%; padding: 13px 14px; border-radius: 16px; font-size: 16px; color: #fff;
+    background: rgba(2,12,34,.55); border: 1px solid rgba(147,197,253,.4); outline: none;
+  }
+  textarea { min-height: 74px; resize: vertical; }
+  select { appearance: none; }
+  .subtabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .subtabs button {
+    flex: 1; padding: 11px; border-radius: 999px; font-size: 15px; font-weight: 700;
+    border: 1px solid rgba(147,197,253,.45); background: rgba(255,255,255,.05); color: #dbeafe;
+  }
+  .subtabs button.active { background: rgba(14,165,233,.28); color: #fff; border-color: rgba(125,211,252,.8); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .fieldLabel { color: #a8c8f5; font-size: 13px; font-weight: 700; margin: 14px 0 6px; }
+  .progressTrack {
+    height: 12px; border-radius: 999px; overflow: hidden; margin-top: 14px;
+    background: rgba(2,12,34,.65); border: 1px solid rgba(147,197,253,.35);
+  }
+  .progressBar {
+    height: 100%; width: 0%; border-radius: 999px;
+    background: linear-gradient(90deg,#2563eb,#38bdf8); transition: width .35s ease;
+  }
+  #imageResult {
+    width: 100%; display: block; border-radius: 20px; margin-top: 14px;
+    border: 1px solid rgba(147,197,253,.45); background: rgba(2,12,34,.55);
+  }
+  .buttonRow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .buttonRow .btn { margin-top: 12px; }
+  .btn {
+    display: block; width: 100%; padding: 16px; border: none; border-radius: 20px;
+    font-size: 17px; font-weight: 700; color: #fff; margin-top: 14px;
+    background: linear-gradient(135deg,#2563eb,#0ea5e9);
+    box-shadow: 0 10px 24px rgba(37,99,235,.45);
+  }
+  .btn.secondary { background: rgba(255,255,255,.09); border: 1px solid rgba(147,197,253,.45); box-shadow: none; }
+  .btn.danger { background: rgba(220,38,38,.85); box-shadow: none; }
+  .btn:disabled { opacity: .45; }
+  .btn.highlight {
+    border: 2px solid #fbbf24; color: #fde68a;
+    box-shadow: 0 0 0 4px rgba(251,191,36,.35), 0 10px 24px rgba(251,191,36,.35);
+  }
+  .worker { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid rgba(147,197,253,.18); }
+  .worker:first-of-type { border-top: none; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: #fbbf24; flex: none; }
+  .dot.ok { background: #34d399; }
+  .worker .info { flex: 1; min-width: 0; }
+  .worker .name { font-weight: 700; }
+  .worker .meta { color: #a8c8f5; font-size: 13px; }
+  .worker input { width: 104px; text-align: center; letter-spacing: 3px; padding: 10px 6px; }
+  .worker button {
+    padding: 11px 14px; border-radius: 14px; border: none; font-weight: 700; color: #fff;
+    background: linear-gradient(135deg,#2563eb,#0ea5e9);
+  }
+  .warn {
+    border: 1px solid rgba(251,191,36,.55); background: rgba(251,191,36,.10);
+    border-radius: 18px; padding: 13px 15px; font-size: 14px; line-height: 1.5; color: #fde68a; margin-bottom: 16px;
+  }
+  /* Chat: mesma experiência da interface web. Coluna de altura
+     total: barra e aviso no topo, conversa flexível rolando por
+     dentro e caixa de mensagem ancorada no rodapé (sobe junto com
+     o teclado, porque a casca encolhe com a viewport). */
+  #viewChat {
+    display: flex; flex-direction: column; overflow: hidden;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+  #clusterBarApp {
+    flex: none;
+    display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+    font-size: 13.5px; color: #a8c8f5; padding: 12px 16px;
+  }
+  #chatNoModel { flex: none; max-height: 112px; overflow-y: auto; }
+  #appComposerCard { flex: none; margin-bottom: 0; }
+  #clusterBarApp b { color: #eef6ff; }
+  #clusterBarApp .spacer { flex: 1; }
+  .smallBtn {
+    padding: 8px 14px; border-radius: 999px; font-family: inherit;
+    border: 1px solid rgba(147,197,253,.45); background: rgba(255,255,255,.06);
+    color: #dbeafe; font-size: 13.5px; font-weight: 600;
+  }
+  #appMessages {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    display: flex; flex-direction: column; gap: 12px;
+    margin-bottom: 12px; padding: 2px 2px 6px;
+  }
+  .msg { max-width: 88%; padding: 13px 16px; border-radius: 20px; line-height: 1.55; font-size: 15.5px; white-space: pre-wrap; word-break: break-word; }
+  .msg.user {
+    align-self: flex-end; color: #fff; border-bottom-right-radius: 6px;
+    background: linear-gradient(135deg,#2563eb,#0ea5e9);
+    box-shadow: 0 8px 20px rgba(37,99,235,.35);
+  }
+  .msg.assistant {
+    align-self: flex-start; border-bottom-left-radius: 6px;
+    background: rgba(255,255,255,.08); border: 1px solid rgba(147,197,253,.35);
+    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+  }
+  .msg .meta { display: block; margin-top: 8px; font-size: 12.5px; color: #93c5fd; }
+  .msg.error { border-color: rgba(252,165,165,.6); color: #fecaca; }
+  .msg.note {
+    align-self: center; max-width: 94%; font-size: 13px; color: #fde68a; text-align: center;
+    background: rgba(251,191,36,.10); border: 1px solid rgba(251,191,36,.45); padding: 9px 14px;
+  }
+  #appEmptyHint { margin: auto 0; text-align: center; color: #7ea8dd; font-size: 14.5px; padding: 26px 10px; line-height: 1.6; }
+  #appComposer { display: flex; gap: 10px; align-items: flex-end; }
+  #appComposer textarea { flex: 1; resize: none; min-height: 52px; max-height: 150px; }
+  #btnAppSend {
+    flex: none; width: 52px; height: 52px; border-radius: 50%; border: none;
+    background: linear-gradient(135deg,#2563eb,#0ea5e9); color: #fff;
+    box-shadow: 0 10px 24px rgba(37,99,235,.45);
+    display: flex; align-items: center; justify-content: center;
+  }
+  #btnAppSend:disabled { opacity: .45; }
+  #btnAppAttach {
+    flex: none; width: 52px; height: 52px; border-radius: 50%;
+    border: 1px solid rgba(147,197,253,.45); background: rgba(255,255,255,.07); color: #dbeafe;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #btnAppAttach:disabled { opacity: .45; }
+  #btnAppAttach svg { transition: transform .16s ease; }
+  #btnAppAttach.open svg { transform: rotate(45deg); }
+  #appComposerCard { position: relative; }
+  /* Menu de anexos expansível (referência: app do Muse): o botão +
+     abre Câmera/Fotos/Vídeos/Arquivos acima da caixa de mensagem. */
+  .attachMenu {
+    position: absolute; left: 4px; bottom: calc(100% + 10px); z-index: 40;
+    min-width: 216px; padding: 8px; border-radius: 22px;
+    background: rgba(7,22,52,.92); border: 1px solid rgba(147,197,253,.45);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    box-shadow: 0 18px 44px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.22);
+    transform-origin: 30px 100%;
+    animation: attachMenuIn .16s ease-out;
+  }
+  @keyframes attachMenuIn {
+    from { opacity: 0; transform: translateY(8px) scale(.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .attachMenu button {
+    display: flex; align-items: center; gap: 13px; width: 100%;
+    padding: 13px 14px; border: 0; border-radius: 15px; cursor: pointer;
+    background: transparent; color: #eef6ff; font-family: inherit;
+    font-size: 16px; font-weight: 600; text-align: left;
+  }
+  .attachMenu button:active, .attachMenu button:hover { background: rgba(37,99,235,.35); }
+  .attachMenu button svg { margin: 0; flex: none; color: #dbeafe; }
+
+  #btnAppAttach svg, #btnAppSend svg { margin: 0; }
+  #appAttachRow { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    display: flex; align-items: center; gap: 8px; max-width: 100%;
+    padding: 6px 10px 6px 6px; border-radius: 16px; font-size: 13px;
+    background: rgba(255,255,255,.08); border: 1px solid rgba(147,197,253,.4);
+  }
+  .chip img, .chip video { width: 40px; height: 40px; object-fit: cover; border-radius: 10px; flex: none; background: #04102a; }
+  .chip .cicon {
+    width: 40px; height: 40px; flex: none; border-radius: 10px; color: #7dd3fc;
+    display: flex; align-items: center; justify-content: center; background: rgba(37,99,235,.25);
+  }
+  .chip .cname { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .chip .csize { color: #93c5fd; font-size: 11.5px; }
+  .chip .cremove {
+    flex: none; width: 22px; height: 22px; border: 0; border-radius: 50%;
+    background: rgba(255,255,255,.14); color: #fff; font-size: 14px; line-height: 1;
+  }
+  #appAttachNotice { color: #fca5a5; font-size: 13.5px; margin-top: 10px; line-height: 1.5; }
+  #appAttachHint { color: #7ea8dd; font-size: 12.5px; margin-top: 10px; line-height: 1.55; }
+  .msg .mattach { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .msg .mattach img, .msg .mattach video { max-width: 210px; max-height: 210px; border-radius: 12px; display: block; }
+  .msg .mfile {
+    display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px; border-radius: 12px;
+    background: rgba(2,12,34,.35); font-size: 13px; font-weight: 600;
+  }
+  .msg .mfile .csize { color: #bfdbfe; font-weight: 400; font-size: 11.5px; }
+  /* Conectores */
+  .connRow { display: flex; gap: 12px; align-items: flex-start; padding: 14px 0; border-top: 1px solid rgba(147,197,253,.18); }
+  .connRow:first-of-type { border-top: none; }
+  .connIcon {
+    flex: none; width: 44px; height: 44px; border-radius: 14px; color: #7dd3fc;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(37,99,235,.25); border: 1px solid rgba(147,197,253,.35);
+  }
+  .connIcon svg { margin: 0; }
+  .connInfo { flex: 1; min-width: 0; }
+  .connName { font-weight: 700; font-size: 16px; }
+  .connDesc { color: #a8c8f5; font-size: 13.5px; line-height: 1.5; margin-top: 2px; }
+  .connStatus { font-size: 13px; font-weight: 600; margin-top: 5px; color: #93c5fd; }
+  .connStatus.ok { color: #34d399; }
+  .connStatus.err { color: #fca5a5; }
+  .switch { flex: none; position: relative; width: 54px; height: 32px; margin-top: 4px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch .track {
+    position: absolute; inset: 0; border-radius: 999px; cursor: pointer;
+    background: rgba(255,255,255,.14); border: 1px solid rgba(147,197,253,.45);
+    transition: background .2s ease;
+  }
+  .switch .track::before {
+    content: ""; position: absolute; width: 24px; height: 24px; border-radius: 50%;
+    left: 3px; top: 3px; background: #dbeafe; transition: transform .2s ease;
+  }
+  .switch input:checked + .track { background: linear-gradient(135deg,#2563eb,#0ea5e9); }
+  .switch input:checked + .track::before { transform: translateX(22px); background: #fff; }
+  .mcpTools { margin-top: 8px; font-size: 13px; color: #a8c8f5; line-height: 1.55; max-height: 150px; overflow-y: auto; }
+  .mcpTools b { color: #dbeafe; }
+  #connMsg { color: #fde68a; font-size: 14px; line-height: 1.5; margin-top: 10px; }
+  /* WhatsApp: QR, modo do bot, aprovações e registro */
+  .waQr { display: block; width: 240px; max-width: 80%; margin: 14px auto 6px;
+    border-radius: 16px; background: #fff; padding: 10px; }
+  .segRow { display: flex; gap: 8px; margin-top: 10px; }
+  .segRow button { flex: 1; padding: 12px 6px; border-radius: 14px; font-family: inherit;
+    font-size: 14.5px; font-weight: 700; cursor: pointer; color: #dbeafe;
+    border: 1px solid rgba(147,197,253,.5); background: rgba(255,255,255,.07); }
+  .segRow button.on { border: none; color: #fff;
+    background: linear-gradient(135deg,#2563eb,#0ea5e9); }
+  .segRow button.on.auto { background: linear-gradient(135deg,#b45309,#dc2626); }
+  .waWarn { color: #fde68a; font-size: 13.5px; line-height: 1.55; margin-top: 10px; }
+  .botCard { padding: 13px 15px; border-radius: 16px; margin-top: 10px;
+    background: rgba(37,99,235,.14); border: 1px solid rgba(125,211,252,.55);
+    font-size: 14px; line-height: 1.55; }
+  .botCard .bQ { color: #a8c8f5; }
+  .botCard .bR { margin-top: 6px; font-weight: 600; }
+  .botCard .tBtns { display: flex; gap: 10px; margin-top: 11px; }
+  .botCard .tBtns button { flex: 1; padding: 12px; border-radius: 14px;
+    font-family: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+  .auditItem { padding: 10px 0; border-top: 1px solid rgba(147,197,253,.18);
+    font-size: 13.5px; line-height: 1.55; }
+  .auditItem .aMeta { color: #93c5fd; font-weight: 600; }
+  .auditItem .aQ { color: #a8c8f5; }
+  .chatModeRow { display: flex; align-items: center; gap: 10px; padding: 10px 0;
+    border-top: 1px solid rgba(147,197,253,.18); font-size: 14px; }
+  .chatModeRow .cName { flex: 1; min-width: 0; font-weight: 600;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chatModeRow select { width: auto; padding: 9px 10px; font-size: 13.5px; }
+  /* Cartão de ferramenta/aprovação na conversa */
+  .toolCard {
+    align-self: flex-start; max-width: 94%; padding: 12px 15px; border-radius: 18px;
+    background: rgba(37,99,235,.14); border: 1px solid rgba(125,211,252,.55);
+    font-size: 14px; line-height: 1.5;
+  }
+  .toolCard .tTitle { font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .toolCard .tTitle svg { margin: 0; flex: none; color: #7dd3fc; }
+  .toolCard .tSummary { color: #bfdbfe; margin-top: 3px; word-break: break-word; }
+  .toolCard .tDetail { color: #93c5fd; font-size: 13px; margin-top: 3px; word-break: break-word; }
+  .toolCard.denied, .toolCard.error { border-color: rgba(252,165,165,.6); background: rgba(220,38,38,.10); }
+  .toolCard .tBtns { display: flex; gap: 10px; margin-top: 11px; }
+  .toolCard .tBtns button {
+    flex: 1; padding: 12px; border-radius: 14px; font-family: inherit;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  .toolCard .tApprove { border: none; color: #fff; background: linear-gradient(135deg,#2563eb,#0ea5e9); }
+  .toolCard .tDeny { border: 1px solid rgba(147,197,253,.5); color: #dbeafe; background: rgba(255,255,255,.07); }
+  .toolCard .tBtns button:disabled { opacity: .45; }
+  details summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
+  #log {
+    font-family: ui-monospace, monospace; font-size: 11.5px; line-height: 1.5; color: #bfdbfe;
+    white-space: pre-wrap; word-break: break-all; max-height: 260px; overflow-y: auto; margin-top: 10px;
+  }
+  .hidden { display: none !important; }
+  svg { vertical-align: -3px; margin-right: 6px; }
+  /* Teclado aberto / tela baixa: o topo compacta para a conversa
+     continuar visível e a caixa de mensagem nunca sair da tela. */
+  @media (max-height: 720px) {
+    body { padding-top: calc(10px + env(safe-area-inset-top)); }
+    header { margin-bottom: 8px; padding-top: 0; }
+    header img { width: 52px; height: 52px; }
+    h1 { font-size: 22px; }
+    #statusLine { font-size: 12.5px; margin-top: 2px; }
+    #clusterBarApp { padding: 9px 12px; font-size: 12.5px; gap: 6px 12px; }
+    #chatNoModel { padding: 10px 12px; font-size: 13px; }
+    #appComposerCard { padding: 12px; }
+    #appComposer textarea { max-height: 110px; }
+  }
+  @media (max-height: 560px) {
+    header img { width: 38px; height: 38px; }
+    h1 { font-size: 19px; }
+    #appAttachHint { display: none; }
+    #appComposerCard { padding: 10px 12px; }
+  }
+</style>
+</head>
+<body>
+
+<button id="btnMenu" onclick="openDrawer()" aria-label="Abrir menu de seções">
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
+</button>
+<div id="edgeZone" aria-hidden="true"></div>
+<div id="drawerScrim" onclick="closeDrawer()"></div>
+<aside id="drawer" aria-label="Menu de seções">
+  <h3>Constelação</h3>
+  <p class="drawerStatus" id="drawerStatus">● cluster de celulares para IA local</p>
+  <div class="navLabel">SEÇÕES</div>
+  <nav>
+    <button id="navChat" class="active" onclick="goSection('chat')">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+      Chat
+    </button>
+    <button id="navCoord" onclick="goSection('coord')">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="3.5" r="1.6"/><circle cx="19.5" cy="16.5" r="1.6"/><circle cx="4.5" cy="16.5" r="1.6"/><path d="M12 8.8V5.1"/><path d="m14.6 13.8 3.4 1.9"/><path d="m9.4 13.8-3.4 1.9"/></svg>
+      Coordenador
+    </button>
+    <button id="navWorker" onclick="goSection('worker')">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
+      Trabalhador
+    </button>
+    <button id="navImage" onclick="goSection('image')">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.8"/><path d="m21 15-5-5L5 21"/></svg>
+      Imagem
+    </button>
+    <button id="navConnectors" onclick="goSection('connectors')">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M5 8h14v3a7 7 0 0 1-14 0z"/><path d="M12 18v4"/></svg>
+      Conectores
+    </button>
+    <button id="navSettings" onclick="goSection('settings')">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      Ajustes
+    </button>
+    <button id="navDiag" onclick="goSection('diag')">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+      Diagnóstico
+    </button>
+  </nav>
+  <p class="drawerFoot">Só na rede de casa — nunca exponha as portas do cluster na internet.<br>Versão 0.7.4-teste</p>
+</aside>
+
+<header>
+  <img id="mascot" src="ocioso.gif" alt="Naofumi">
+  <h1>Constelação</h1>
+  <div id="statusLine">● cluster de celulares para IA local</div>
+</header>
+
+<!-- TRABALHADOR -->
+<section id="viewWorker" class="hidden">
+  <div class="glass">
+    <h2>Emprestar este aparelho</h2>
+    <p class="sub">Este celular entra no cluster e empresta processador e memória para o modelo que o coordenador carregar.</p>
+    <div id="pairBox" class="hidden">
+      <p class="sub" id="pairCodeLabel" style="margin-top:12px">Código de pareamento (digite no coordenador):</p>
+      <div class="code" id="pairCode">------</div>
+    </div>
+    <div class="connRow">
+      <div class="connInfo">
+        <div class="connName">Exigir código para parear</div>
+        <div class="connDesc">Ligado: o coordenador precisa digitar o código de 6 dígitos deste aparelho. Desligado: conecta direto, sem código — como o PIN opcional do Luar + Eclipse — em casa pela procura e fora de casa pelo IP Tailscale.</div>
+        <div class="connStatus" id="pairCodeStatus">—</div>
+      </div>
+      <label class="switch" aria-label="Exigir código para parear">
+        <input type="checkbox" id="requireCode" checked onchange="toggleRequireCode(this.checked)">
+        <span class="track"></span>
+      </label>
+    </div>
+    <p class="sub" id="pairCodeWarn" style="margin-top:8px;color:#fde68a"><b>Sem código:</b> qualquer aparelho na sua rede de casa — ou na sua rede Tailscale — pode usar este trabalhador sem digitar nada. Deixe o código exigido fora da sua rede. Continua valendo: só rede de casa/Tailscale, nunca expor as portas na internet.</p>
+    <div class="row"><span>Memória emprestada (referência)</span><span id="memVal">4 GB</span></div>
+    <input type="range" id="memRange" min="1" max="8" step="1" value="4"
+           oninput="document.getElementById('memVal').textContent=this.value+' GB'">
+    <p class="sub">O motor usa a memória disponível do aparelho; o valor acima é a referência combinada no pareamento.</p>
+    <button class="btn" id="btnWorker" onclick="toggleWorker()">Ligar trabalhador</button>
+    <p class="sub" id="workerMsg" style="margin-top:10px"></p>
+  </div>
+  <div class="glass">
+    <div class="row"><span>Estado</span><span id="wState">desligado</span></div>
+    <div class="row"><span>Desempenho</span><span id="wPerf">—</span></div>
+    <div class="row"><span>Temperatura</span><span id="wTemp">—</span></div>
+    <div class="row"><span>Bateria</span><span id="wBatt">—</span></div>
+    <div class="row"><span>Rede local (casa)</span><span id="wIp">—</span></div>
+    <div class="row"><span>IP Tailscale (fora de casa)</span><span id="wTsIp">—</span></div>
+    <p class="sub">Em casa o coordenador encontra este aparelho sozinho. Fora de casa, com o Tailscale ligado nos dois aparelhos, digite no coordenador este IP Tailscale e o código, se ele for exigido (a descoberta automática não atravessa o Tailscale).</p>
+  </div>
+</section>
+
+<!-- COORDENADOR -->
+<section id="viewCoord" class="hidden">
+  <div class="subtabs">
+    <button id="coordTabCluster" class="active" onclick="showCoordTab('cluster')">Cluster</button>
+    <button id="coordTabImage" onclick="showCoordTab('image')">Imagem</button>
+  </div>
+  <div id="coordCluster">
+  <div class="glass">
+    <h2>Trabalhadores</h2>
+    <p class="sub">Em casa: aparelhos com o Constelação ligado no modo Trabalhador, na mesma rede — a procura encontra sozinha. Trabalhador sem código exigido pareia direto, só tocando em Parear. Fora de casa: Tailscale ligado nos dois aparelhos e pareamento pelo IP Tailscale do trabalhador (100.x) no campo abaixo, porque a descoberta automática não atravessa o Tailscale.</p>
+    <div id="workerList"><p class="sub" style="padding:12px 0">Nenhum trabalhador conectado. Ligue o modo Trabalhador no outro aparelho, na mesma rede de casa, e toque em Procurar trabalhadores.</p></div>
+    <button class="btn secondary" onclick="discover()">Procurar trabalhadores</button>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <input type="text" id="manualIp" placeholder="IP manual (casa: 192.168.x.x · Tailscale: 100.x.x.x)" inputmode="decimal">
+      <input type="text" id="manualCode" placeholder="Código (se exigir)" inputmode="numeric" maxlength="6" style="width:150px;text-align:center">
+    </div>
+    <button class="btn secondary" onclick="pairManual()">Parear pelo IP</button>
+    <p class="sub">IP da rede de casa sai pelo Wi-Fi mesmo com DNS AdGuard/VPN ligados; IP Tailscale (100.x) segue pela VPN, para usar fora de casa.</p>
+  </div>
+  <div class="glass">
+    <h2>Modelo GGUF</h2>
+    <p class="sub" id="modelName">Nenhum modelo escolhido. O arquivo é copiado para dentro do app.</p>
+    <div class="row"><span>Memória do cluster (referência)</span><span id="clusterMem">—</span></div>
+    <div class="row"><span>Desempenho deste aparelho</span><span id="cPerf">—</span></div>
+    <button class="btn secondary" id="btnPickModel" onclick="Android.pickModel()">Escolher modelo GGUF</button>
+    <button class="btn" id="btnCoord" onclick="toggleCoord()">Iniciar cluster</button>
+    <p class="sub" id="coordMsg" style="margin-top:10px"></p>
+    <div class="row" style="margin-top:10px"><span>API (OpenAI-compatível)</span><span id="apiUrl">—</span></div>
+    <p class="sub">Chave da API = código de pareamento deste aparelho: <b id="apiKey">------</b></p>
+  </div>
+  <div class="glass">
+    <h2>Interface web de chat</h2>
+    <p class="sub">Com o cluster iniciado, abra este endereço no navegador do PC ou de outro celular da rede de casa e converse sem instalar nada — dá para anexar foto, vídeo e documentos pelo botão +. A página pede a chave antes de conversar.</p>
+    <div class="row" style="margin-top:10px"><span>Endereço</span><span id="webUrl">—</span></div>
+    <div id="webAlt"></div>
+    <div class="row"><span>Chave (código deste aparelho)</span><span id="webKey">------</span></div>
+    <div class="row"><span>Estado</span><span id="webState">sobe ao iniciar o cluster</span></div>
+    <div class="buttonRow">
+      <button class="btn secondary" onclick="copyWeb('url')">Copiar endereço</button>
+      <button class="btn secondary" onclick="copyWeb('key')">Copiar chave</button>
+    </div>
+    <button class="btn secondary" onclick="restartWeb()">Reiniciar página web</button>
+    <p class="sub" style="margin-top:10px">Não abriu no navegador? Confira: o outro aparelho está no <b>mesmo Wi-Fi</b> deste (não rede de visitas nem dados móveis); o endereço foi digitado completo, começando com <b>http://</b> — se o navegador trocar para https://, apague o "s". Se houver mais de um endereço acima, tente o do Wi-Fi.</p>
+    <p class="sub" style="margin-top:10px"><b>Só rede de casa:</b> nunca exponha esta porta na internet (nada de redirecionar no roteador). Quem tiver o endereço e a chave conversa com o seu cluster.</p>
+  </div>
+  </div>
+
+  <!-- IMAGEM LOCAL DO COORDENADOR -->
+  <div id="coordImage" class="hidden">
+    <div class="glass">
+      <h2>Imagem neste aparelho</h2>
+      <p class="sub"><b>A imagem gera inteira aqui no coordenador</b>, com motor embutido e sem programa externo. Ela não é dividida entre os trabalhadores como a conversa — os outros aparelhos seguem livres.</p>
+      <div class="row" style="margin-top:10px"><span>Motor</span><span id="imageEngine">—</span></div>
+      <div class="row"><span>Modelo</span><span id="imageModelName">nenhum</span></div>
+      <div class="row"><span>Estado</span><span id="imageState">sem modelo</span></div>
+      <p class="sub" id="imageModelHelp">Recomendado para celular: <b>DreamShaper 7 LCM Q4_0</b>, arquivo único de 1,63 GB, poucos passos. O download é conferido por SHA-256.</p>
+      <div id="imageDownloadBox" class="hidden">
+        <div class="progressTrack"><div class="progressBar" id="imageDownloadBar"></div></div>
+        <p class="sub" id="imageDownloadText" style="margin-top:8px">Baixando…</p>
+        <button class="btn danger" onclick="cancelImageDownload()">Cancelar download</button>
+      </div>
+      <button class="btn" id="btnDownloadImageModel" onclick="downloadImageModel()">Baixar modelo recomendado (1,63 GB)</button>
+      <button class="btn secondary" onclick="Android.pickImageModel()">Escolher arquivo do aparelho</button>
+      <p class="sub" style="margin-top:10px">Arquivo próprio: .gguf, .safetensors ou .ckpt de SD 1.5/LCM. Ele é copiado para dentro do app.</p>
+    </div>
+
+    <div class="glass">
+      <h2>Gerar imagem</h2>
+      <p class="sub">Descreva em inglês para o modelo entender melhor. Em celular, 512×512 pode levar de dezenas de segundos a vários minutos e esquentar o aparelho — use na tomada e com ventilação.</p>
+      <div class="fieldLabel">Descrição</div>
+      <textarea id="imagePrompt" placeholder="a small shield hero standing under blue stars, digital painting"></textarea>
+      <div class="fieldLabel">Evitar (opcional)</div>
+      <input type="text" id="imageNegative" placeholder="blurry, deformed, text, watermark">
+      <div class="grid2">
+        <div>
+          <div class="fieldLabel">Modo</div>
+          <select id="imagePreset">
+            <option value="auto">Automático pelo modelo</option>
+            <option value="lcm">Rápido LCM · 6 passos</option>
+            <option value="sd15">SD 1.5 · 20 passos</option>
+          </select>
+        </div>
+        <div>
+          <div class="fieldLabel">Tamanho</div>
+          <select id="imageSide">
+            <option value="512">512 × 512</option>
+            <option value="384">384 × 384 · mais rápido</option>
+          </select>
+        </div>
+      </div>
+      <button class="btn" id="btnGenerateImage" onclick="generateImage()">Gerar neste aparelho</button>
+      <button class="btn danger hidden" id="btnCancelImage" onclick="cancelImage()">Cancelar geração</button>
+      <div id="imageProgressBox" class="hidden">
+        <div class="progressTrack"><div class="progressBar" id="imageProgressBar"></div></div>
+      </div>
+      <p class="sub" id="imageStatus" style="margin-top:12px"></p>
+      <img id="imageResult" class="hidden" alt="Imagem gerada neste aparelho">
+      <div class="buttonRow hidden" id="imageActions">
+        <button class="btn secondary" onclick="saveImage()">Salvar na galeria</button>
+        <button class="btn secondary" onclick="shareImage()">Compartilhar</button>
+      </div>
+    </div>
+
+    <div class="warn">
+      <b>Calor e bateria:</b> gerar imagem usa o processador no limite. Deixe o coordenador na tomada, fora de capa grossa se esquentar, e pare se a temperatura subir demais. Se o cluster estiver rodando neste mesmo aparelho, pare-o antes para liberar memória.
+    </div>
+  </div>
+</section>
+
+
+<!-- CHAT (seção exclusiva, abre por padrão): mesma conversa da interface web -->
+<section id="viewChat">
+  <div id="clusterBarApp" class="glass">
+    <span>Modelo: <b id="barModelApp">—</b></span>
+    <span>Trabalhadores: <b id="barWorkersApp">—</b></span>
+    <span>Motor: <b id="barEngineApp">—</b></span>
+    <span>Conectores: <b id="barConnectorsApp">—</b></span>
+    <span class="spacer"></span>
+    <button class="smallBtn" onclick="clearAppChat()">Limpar conversa</button>
+  </div>
+  <div class="warn hidden" id="chatNoModel">
+    <b>Nenhum modelo carregado.</b> A conversa espera o modelo: abra o menu lateral, inicie o cluster no Coordenador e escolha um modelo GGUF — ao escolher, o motor sobe sozinho, sem reiniciar. Se já escolheu, espere o modelo carregar.
+  </div>
+  <div id="appMessages">
+    <div id="appEmptyHint">Converse com o modelo do cluster.<br>Quem responde é o GGUF dividido entre os aparelhos pareados.<br>Dá para anexar foto, vídeo e documentos pelo botão +.</div>
+  </div>
+  <div class="glass" id="appComposerCard">
+    <div id="appAttachRow" class="hidden"></div>
+    <div id="appAttachNotice" class="hidden"></div>
+    <div id="appAttachMenu" class="attachMenu hidden" role="menu" aria-label="Anexar">
+      <button onclick="chooseAppAttach('camera')"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>Câmera</button>
+      <button onclick="chooseAppAttach('photos')"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.8"/><path d="m21 15-5-5L5 21"/></svg>Fotos</button>
+      <button onclick="chooseAppAttach('videos')"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="m10 8.5 6 3.5-6 3.5z"/></svg>Vídeos</button>
+      <button onclick="chooseAppAttach('files')"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Arquivos</button>
+    </div>
+    <div id="appComposer">
+      <button id="btnAppAttach" onclick="toggleAppAttachMenu()" aria-label="Anexar: câmera, fotos, vídeos ou arquivos" aria-haspopup="menu" title="Anexar">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+      </button>
+      <input type="file" id="appCameraInput" accept="image/*" capture="environment" class="hidden">
+      <input type="file" id="appPhotoInput" multiple accept="image/*" class="hidden">
+      <input type="file" id="appVideoInput" multiple accept="video/*" class="hidden">
+      <input type="file" id="appFileInput" multiple accept="*/*" class="hidden">
+      <textarea id="appChatIn" rows="1" placeholder="Pergunte algo ao cluster…"></textarea>
+      <button id="btnAppSend" onclick="sendAppChat()" aria-label="Enviar">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+      </button>
+    </div>
+    <div id="appAttachHint">Anexos: até 5 por mensagem, 10 MB cada. Foto só é vista se o modelo carregado for de visão; documento de texto entra na conversa; vídeo e PDF o modelo não lê — ficam guardados no coordenador.</div>
+  </div>
+</section>
+
+<!-- CONECTORES: ferramentas locais + MCP na rede de casa -->
+<section id="viewConnectors" class="hidden">
+  <div class="glass">
+    <h2>Conectores</h2>
+    <p class="sub">Ferramentas que o modelo do cluster pode chamar durante a conversa, no app e na página web. Ferramentas locais e MCP são 100% locais, sem conta nem nuvem. O WhatsApp conecta direto nos servidores do WhatsApp como aparelho companheiro, com a sessão guardada só neste aparelho.</p>
+    <p class="sub" style="margin-top:8px"><b>Quem decide chamar a ferramenta é o modelo local</b> — modelo pequeno erra mais (chama sem precisar, monta argumento errado). Ferramenta que sai do aparelho, lê documento ou chama MCP só executa depois da sua aprovação no cartão da conversa.</p>
+  </div>
+
+  <div class="glass" id="waCard">
+    <h2>WhatsApp</h2>
+    <div class="connRow" style="border-top:none">
+      <div class="connIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></div>
+      <div class="connInfo">
+        <div class="connName">WhatsApp <span id="waPhone"></span></div>
+        <div class="connDesc">O modelo lê conversas e prepara respostas; envio pelo chat só após sua aprovação do texto exato. Sessão só neste aparelho, cifrada quando o motor para.</div>
+        <div class="connStatus" id="waStatus">—</div>
+      </div>
+      <label class="switch" aria-label="Ligar WhatsApp">
+        <input type="checkbox" id="waEnabled" onchange="toggleWhatsapp(this.checked)">
+        <span class="track"></span>
+      </label>
+    </div>
+    <div id="waBody"></div>
+    <p class="waWarn"><b>Aviso:</b> não é caminho oficial da Meta. Automação pesada pode restringir o número — uso moderado, e para o modo automático considere um número separado.</p>
+  </div>
+  <div class="glass">
+    <h2>Ferramentas locais</h2>
+    <div id="builtinList"><p class="sub">Carregando…</p></div>
+  </div>
+  <div class="glass">
+    <h2>Servidores MCP</h2>
+    <p class="sub">Conecte um servidor MCP que já roda na sua rede de casa (HTTP ou SSE). As ferramentas dele entram no chat com aprovação a cada chamada. Por segurança, só endereço da rede local — nada de servidor MCP público na internet.</p>
+    <div class="fieldLabel">Nome (opcional)</div>
+    <input type="text" id="mcpName" placeholder="Ex.: arquivos do PC">
+    <div class="fieldLabel">Endereço na rede de casa</div>
+    <input type="text" id="mcpUrl" placeholder="http://192.168.1.10:3000/mcp" inputmode="url" autocapitalize="off">
+    <button class="btn" id="btnAddMcp" onclick="addMcp()">Adicionar e testar</button>
+    <p id="connMsg" class="hidden"></p>
+    <div id="mcpList" style="margin-top:6px"></div>
+  </div>
+  <div class="warn">
+    <b>Busca na web sai do aparelho:</b> a consulta vai para DuckDuckGo, Bing ou Wikipedia (sem conta). É por isso que cada busca pede aprovação mostrando o que será pesquisado. Calculadora e data/hora rodam direto, sem sair do aparelho.
+  </div>
+</section>
+
+<!-- AJUSTES DE DESEMPENHO -->
+<section id="viewSettings" class="hidden">
+  <div class="glass">
+    <h2>Desempenho deste aparelho</h2>
+    <p class="sub">Vale para os três motores: trabalhador, coordenador (conversa) e imagem. A escolha fica salva neste aparelho.</p>
+    <div class="row" style="margin-top:10px"><span>Núcleos detectados</span><span id="pCores">—</span></div>
+    <div class="row"><span>Chip / GPU</span><span id="pGpu">—</span></div>
+    <div class="row"><span>Vulkan</span><span id="pVulkan">—</span></div>
+    <div class="row"><span>NPU</span><span id="pNpu">—</span></div>
+
+    <div class="fieldLabel">Núcleos / threads</div>
+    <select id="perfThreadsMode" onchange="perfUi()">
+      <option value="auto">Automático (núcleos de desempenho)</option>
+      <option value="manual">Manual</option>
+    </select>
+    <div id="perfThreadsBox" class="hidden">
+      <div class="row"><span>Threads habilitadas</span><span id="perfThreadsVal">4</span></div>
+      <input type="range" id="perfThreads" min="1" max="8" step="1" value="4"
+             oninput="document.getElementById('perfThreadsVal').textContent=this.value">
+      <p class="sub">Mais threads nem sempre é mais rápido: núcleos econômicos e calor podem atrapalhar. Compare os tokens/s no Chat.</p>
+    </div>
+    <p class="sub" id="perfThreadsAuto"></p>
+
+    <div class="fieldLabel">Processador gráfico (GPU)</div>
+    <select id="perfBackend" onchange="perfUi()">
+      <option value="auto">Automático (GPU se suportada)</option>
+      <option value="cpu">Só CPU</option>
+      <option value="gpu">GPU (Vulkan)</option>
+    </select>
+    <p class="sub" id="perfBackendHelp"></p>
+
+    <div id="perfLayersBox">
+      <div class="fieldLabel">Camadas do modelo na GPU (coordenador)</div>
+      <select id="perfGpuLayersMode" onchange="perfUi()">
+        <option value="auto">Automático (o motor decide)</option>
+        <option value="all">Todas</option>
+        <option value="manual">Manual</option>
+      </select>
+      <div id="perfLayersManual" class="hidden">
+        <div class="row"><span>Camadas na GPU</span><span id="perfLayersVal">20</span></div>
+        <input type="range" id="perfLayers" min="0" max="99" step="1" value="20"
+               oninput="document.getElementById('perfLayersVal').textContent=this.value">
+      </div>
+      <p class="sub">No trabalhador, a GPU é exposta inteira ao cluster. Na imagem, a GPU gera a imagem toda neste aparelho.</p>
+    </div>
+
+    <button class="btn" onclick="savePerf()">Salvar configurações</button>
+    <div class="row" style="margin-top:12px"><span>Efetivo agora</span><span id="pEffective">—</span></div>
+    <p class="sub" id="pNotice"></p>
+  </div>
+  <div class="glass">
+    <h2>Segundo plano</h2>
+    <p class="sub">O cluster já roda com serviço em primeiro plano e wake lock, mas a otimização de bateria do Android ainda pode matar o processo em uso longo, com a tela apagada. Liberar o app dela ajuda o trabalhador e o coordenador a ficarem vivos.</p>
+    <div class="row" style="margin-top:10px"><span>Otimização de bateria</span><span id="battOptState">—</span></div>
+    <button class="btn" id="btnBattOpt" onclick="requestBattery()">Liberar da otimização de bateria</button>
+    <p class="sub" style="margin-top:10px">Liberado gasta mais bateria em segundo plano — uso contínuo pede tomada. Se mesmo liberado o processo continuar morrendo, o fabricante pode ter ajuste próprio: procure <b>início automático (autostart)</b> e <b>sem restrições</b> nas configurações de bateria do aparelho e libere a Constelação lá também.</p>
+  </div>
+  <div class="warn">
+    <b>Calor e bateria:</b> GPU e threads no máximo esquentam mais e gastam mais bateria. Use na tomada, com ventilação, e de olho na temperatura. Se a GPU não subir neste aparelho, o app volta para CPU sozinho e avisa aqui e no Diagnóstico.
+  </div>
+</section>
+
+<!-- DIAGNÓSTICO (seção própria no menu lateral) -->
+<section id="viewDiag" class="hidden">
+<div class="warn">
+  <b>Segurança:</b> o motor do cluster (llama.cpp RPC) não tem senha própria. Por isso o trabalhador só liga depois do pareamento — com código de 6 dígitos, ou direto se você desligar "Exigir código para parear" nele —, a API e a interface web pedem a chave do coordenador, e tudo deve ficar <b>só na rede de casa ou na sua rede Tailscale</b> — nunca exponha estas portas (8080, 8081, 18765–18767) na internet. Desligue o trabalhador quando terminar o teste.
+</div>
+
+<div class="glass">
+    <h2>Diagnóstico</h2>
+    <p class="sub" style="margin-bottom:8px">Print desta tela é o relatório de bug.</p>
+    <div class="row"><span>Versão</span><span>0.7.6-teste</span></div>
+    <div class="row"><span>Código para parear neste aparelho</span><span id="dRequireCode">—</span></div>
+    <div class="row"><span>Modo do último pareamento</span><span id="dPairMode">—</span></div>
+    <div class="row"><span>Otimização de bateria</span><span id="dBattOpt">—</span></div>
+    <div class="row"><span>Interface web de chat</span><span id="dWeb">—</span></div>
+    <div class="row"><span>Web: escuta (bind)</span><span id="dWebBind">—</span></div>
+    <div class="row"><span>Web: autoteste local</span><span id="dWebSelf">—</span></div>
+    <div class="row"><span>Web: último acesso</span><span id="dWebAccess">—</span></div>
+    <div class="row"><span>Endereços deste aparelho</span><span id="dAddrs">—</span></div>
+    <div class="row"><span>Rede padrão / transporte ativo</span><span id="dDefaultNet">—</span></div>
+    <div class="row"><span>VPN/DNS privado ativo (ex.: AdGuard)</span><span id="dVpn">—</span></div>
+    <div class="row"><span>IP do Wi-Fi</span><span id="dWifiIp">—</span></div>
+    <div class="row"><span>Rota do pareamento</span><span id="dPairRoute">—</span></div>
+    <div class="row"><span>Rota RPC (motor → trabalhador)</span><span id="dRpcRoute">—</span></div>
+    <div class="row"><span>Anexos da web</span><span id="dAnexos">—</span></div>
+    <div class="row"><span>Conectores</span><span id="dConnectors">—</span></div>
+    <div class="row"><span>Aparelho</span><span id="dDevice">—</span></div>
+    <div class="row"><span>Desempenho efetivo</span><span id="dPerf">—</span></div>
+    <div class="row"><span>Backend / camadas GPU</span><span id="dBackend">—</span></div>
+    <div class="row"><span>Vulkan</span><span id="dVulkan">—</span></div>
+    <div class="row"><span>NPU</span><span id="dNpu">—</span></div>
+    <div class="row"><span>Aviso de desempenho</span><span id="dPerfNotice">nenhum</span></div>
+    <div class="row"><span>Motor trabalhador (rpc-server)</span><span id="dRpc">—</span></div>
+    <div class="row"><span>Motor coordenador (llama-server)</span><span id="dLlama">—</span></div>
+    <div class="row"><span>Motor de imagem (stable-diffusion.cpp)</span><span id="dSd">—</span></div>
+    <div class="row"><span>Modelo de imagem</span><span id="dImageModel">—</span></div>
+    <div class="row"><span>Imagem</span><span id="dImageState">—</span></div>
+    <div class="row"><span>Último erro</span><span id="dError">nenhum</span></div>
+    <div id="log"></div>
+</div>
+</section>
+
+<script>
+let S = {};
+let currentTab = 'chat';
+let coordSub = 'cluster';
+let lastImageStamp = 0;
+/* Altura real da viewport: com o teclado aberto a casca encolhe e a
+   caixa de mensagem sobe junto, acima do teclado. O adjustResize do
+   Android já redimensiona a WebView; o visualViewport cobre o resto. */
+function syncAppHeight() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  if (h > 0) document.documentElement.style.setProperty('--app-height', h + 'px');
+}
+syncAppHeight();
+window.addEventListener('resize', syncAppHeight);
+window.addEventListener('orientationchange', () => setTimeout(syncAppHeight, 60));
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', () => {
+    syncAppHeight();
+    if (currentTab === 'chat') scrollAppMessages(false);
+  });
+}
+/* A conversa rola por dentro do contêiner dela — nunca a página. */
+function scrollAppMessages(smooth) {
+  const box = document.getElementById('appMessages');
+  if (!box) return;
+  requestAnimationFrame(() => {
+    box.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  });
+}
+/* Navegação lateral (gaveta), como no app do Muse. */
+function openDrawer() {
+  document.getElementById('drawer').classList.add('open');
+  document.getElementById('drawerScrim').classList.add('open');
+}
+function closeDrawer() {
+  document.getElementById('drawer').classList.remove('open');
+  document.getElementById('drawerScrim').classList.remove('open');
+}
+function drawerOpen() {
+  return document.getElementById('drawer').classList.contains('open');
+}
+/* Botão voltar do Android fecha a gaveta antes de sair do app. */
+window.onAndroidBack = function () {
+  if (drawerOpen()) { closeDrawer(); return 'handled'; }
+  return '';
+};
+function goSection(t) {
+  closeDrawer();
+  if (t === 'image') { showTab('coord'); showCoordTab('image'); return; }
+  if (t === 'coord') { showTab('coord'); showCoordTab('cluster'); return; }
+  showTab(t);
+}
+function updateNav() {
+  const map = { chat: 'navChat', worker: 'navWorker', connectors: 'navConnectors', settings: 'navSettings', diag: 'navDiag' };
+  ['navChat', 'navCoord', 'navWorker', 'navImage', 'navConnectors', 'navSettings', 'navDiag']
+    .forEach(id => document.getElementById(id).classList.remove('active'));
+  if (currentTab === 'coord') {
+    document.getElementById(coordSub === 'image' ? 'navImage' : 'navCoord')
+      .classList.add('active');
+  } else if (map[currentTab]) {
+    document.getElementById(map[currentTab]).classList.add('active');
+  }
+}
+function showTab(t) {
+  currentTab = t;
+  document.getElementById('viewWorker').classList.toggle('hidden', t !== 'worker');
+  document.getElementById('viewCoord').classList.toggle('hidden', t !== 'coord');
+  document.getElementById('viewChat').classList.toggle('hidden', t !== 'chat');
+  document.getElementById('viewConnectors').classList.toggle('hidden', t !== 'connectors');
+  document.getElementById('viewSettings').classList.toggle('hidden', t !== 'settings');
+  document.getElementById('viewDiag').classList.toggle('hidden', t !== 'diag');
+  updateNav();
+  const shown = document.querySelector('section:not(.hidden)');
+  if (shown && t !== 'chat') shown.scrollTop = 0;
+  if (t === 'chat') scrollAppMessages(false);
+  if (S && S.mode) refresh();
+}
+/* Gesto de borda: arrastar da borda esquerda abre; arrastar a
+   gaveta para a esquerda fecha. */
+(function () {
+  let startX = null;
+  const edge = document.getElementById('edgeZone');
+  edge.addEventListener('touchstart', e => { startX = e.touches[0].clientX; }, { passive: true });
+  edge.addEventListener('touchmove', e => {
+    if (startX !== null && e.touches[0].clientX - startX > 36) { openDrawer(); startX = null; }
+  }, { passive: true });
+  edge.addEventListener('touchend', () => { startX = null; }, { passive: true });
+  const drawer = document.getElementById('drawer');
+  let drawerStartX = null;
+  drawer.addEventListener('touchstart', e => { drawerStartX = e.touches[0].clientX; }, { passive: true });
+  drawer.addEventListener('touchmove', e => {
+    if (drawerStartX !== null && drawerStartX - e.touches[0].clientX > 56) {
+      closeDrawer(); drawerStartX = null;
+    }
+  }, { passive: true });
+  drawer.addEventListener('touchend', () => { drawerStartX = null; }, { passive: true });
+})();
+let perfInit = false;
+function perfUi() {
+  const manual = document.getElementById('perfThreadsMode').value === 'manual';
+  document.getElementById('perfThreadsBox').classList.toggle('hidden', !manual);
+  const layersManual = document.getElementById('perfGpuLayersMode').value === 'manual';
+  document.getElementById('perfLayersManual').classList.toggle('hidden', !layersManual);
+  const cpuOnly = document.getElementById('perfBackend').value === 'cpu';
+  document.getElementById('perfLayersBox').classList.toggle('hidden', cpuOnly);
+}
+function savePerf() {
+  const layersMode = document.getElementById('perfGpuLayersMode').value;
+  const layers = layersMode === 'manual'
+    ? document.getElementById('perfLayers').value : layersMode;
+  const r = Android.setPerf(
+    document.getElementById('perfThreadsMode').value,
+    parseInt(document.getElementById('perfThreads').value),
+    document.getElementById('perfBackend').value,
+    layers);
+  if (r !== 'ok') alert(r);
+  refresh();
+}
+function requestBattery() {
+  const r = Android.requestBatteryUnrestricted();
+  if (r !== 'ok' && r !== 'ja-liberado') alert(r);
+  setTimeout(refresh, 600);
+}
+function perfSummary() {
+  return (S.effectiveBackend || 'CPU') + ' · ' + (S.effectiveThreads || '?')
+    + ' threads (batch ' + (S.effectiveBatchThreads || '?') + ') de '
+    + (S.cpuCores || '?') + ' núcleos';
+}
+function toggleWorker() {
+  const btn = document.getElementById('btnWorker');
+  const msg = document.getElementById('workerMsg');
+  try {
+    if (S.mode === 'trabalhador') {
+      btn.disabled = true; btn.textContent = 'Desligando…';
+      Android.stopAll();
+    } else {
+      btn.disabled = true; btn.textContent = 'Ligando trabalhador…';
+      msg.textContent = 'Ligando o trabalhador…';
+      const r = Android.startWorker(parseInt(document.getElementById('memRange').value));
+      if (r !== 'ok') msg.textContent = r;
+    }
+  } catch (e) {
+    msg.textContent = 'Erro ao ligar o trabalhador: ' + e.message
+      + '. Veja o Diagnóstico.';
+  }
+  refresh();
+}
+function toggleCoord() {
+  const btn = document.getElementById('btnCoord');
+  const msg = document.getElementById('coordMsg');
+  try {
+    if (S.mode === 'coordenador') {
+      btn.disabled = true; btn.textContent = 'Parando cluster…';
+      Android.stopAll();
+    } else {
+      // Sem modelo o cluster sobe mesmo assim: coordenador +
+      // interface web no ar, conversa esperando o modelo. Ao
+      // escolher o GGUF depois, o motor sobe sozinho.
+      const noModel = !S.modelName && !S.modelReady;
+      btn.disabled = true; btn.textContent = 'Iniciando cluster…';
+      msg.textContent = S.modelCopying
+        ? 'Iniciando cluster… a interface web sobe já; o modelo ainda '
+          + 'está sendo copiado e o motor sobe sozinho ao terminar.'
+        : noModel
+          ? 'Iniciando cluster sem modelo… a interface web sobe já; '
+            + 'depois escolha um modelo GGUF no botão destacado para conversar.'
+          : 'Iniciando cluster… carregando o modelo. '
+            + 'Modelo grande pode levar minutos; o estado aparece aqui.';
+      const r = Android.startCoordinator();
+      if (r !== 'ok') msg.textContent = r;
+      if (noModel && r === 'ok') {
+        const pick = document.getElementById('btnPickModel');
+        pick.classList.add('highlight');
+        pick.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  } catch (e) {
+    msg.textContent = 'Erro ao iniciar o cluster: ' + e.message
+      + '. Veja o Diagnóstico.';
+  }
+  refresh();
+}
+function showCoordTab(t) {
+  coordSub = t;
+  document.getElementById('coordCluster').classList.toggle('hidden', t !== 'cluster');
+  document.getElementById('coordImage').classList.toggle('hidden', t !== 'image');
+  document.getElementById('coordTabCluster').classList.toggle('active', t === 'cluster');
+  document.getElementById('coordTabImage').classList.toggle('active', t === 'image');
+  updateNav();
+}
+function downloadImageModel() {
+  const r = Android.downloadImageModel();
+  if (r !== 'ok') alert(r);
+  refresh();
+}
+function cancelImageDownload() { Android.cancelImageDownload(); refresh(); }
+function generateImage() {
+  const prompt = document.getElementById('imagePrompt').value.trim();
+  if (!prompt) { alert('Escreva o que você quer gerar.'); return; }
+  const r = Android.generateImage(
+    prompt,
+    document.getElementById('imageNegative').value.trim(),
+    document.getElementById('imagePreset').value,
+    parseInt(document.getElementById('imageSide').value));
+  if (r !== 'ok') alert(r);
+  refresh();
+}
+function cancelImage() { Android.cancelImage(); refresh(); }
+function saveImage() {
+  const r = Android.saveImage();
+  alert(r === 'ok' ? 'Imagem salva na galeria, álbum Constelação.' : r);
+  refresh();
+}
+function shareImage() {
+  const r = Android.shareImage();
+  if (r !== 'ok') alert(r);
+}
+function fmtBytes(n) {
+  if (!n) return '0 MB';
+  return n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : Math.round(n / 1e6) + ' MB';
+}
+function discover() { Android.discover(); setTimeout(refresh, 800); setTimeout(refresh, 3000); }
+function pair(ip, code) {
+  const r = Android.pairWorker(ip, code);
+  if (r !== 'ok') alert(r);
+  refresh();
+}
+function pairManual() {
+  const ip = document.getElementById('manualIp').value.trim();
+  const code = document.getElementById('manualCode').value.trim();
+  // Código vazio é válido: trabalhador sem código exigido aceita
+  // direto; se ele exigir, a recusa explica e pede o código.
+  if (!ip) { alert('Preencha o IP do trabalhador (código só se ele exigir).'); return; }
+  pair(ip, code);
+}
+function toggleRequireCode(require) {
+  try {
+    const r = Android.setRequirePairCode(require);
+    if (r !== 'ok') alert(r);
+  } catch (e) {
+    alert('Erro ao salvar a opção de código: ' + e.message);
+  }
+  refresh();
+}
+function restartWeb() {
+  try { alert(Android.restartWeb()); }
+  catch (e) { alert('Erro ao reiniciar a página web: ' + e.message); }
+  refresh();
+}
+function copyWeb(what) {
+  const text = what === 'url' ? (S.webUrl || '') : (S.pairingCode || '');
+  if (!text) { alert('Inicie o cluster primeiro para o endereço aparecer.'); return; }
+  Android.copyText(text);
+  alert((what === 'url' ? 'Endereço' : 'Chave') + ' copiado: ' + text);
+}
+/* ---------- Chat: mesma conversa da interface web ----------
+   Mesmas regras da página web: histórico na sessão, foto reduzida
+   como data URL (só vista com modelo de visão), documento de texto
+   embutido até 60 mil caracteres, vídeo/PDF/binário guardado no
+   coordenador sem o modelo ler, até 5 anexos de 10 MB. O transporte
+   é a ponte do app (Android.chatStream), que usa o mesmo caminho
+   único do Engine que a página web usa. */
+const APP_MAX_ATTACH = 5;
+const APP_MAX_ATTACH_BYTES = 10 * 1024 * 1024;
+const APP_MAX_TEXT_CHARS = 60000;
+let appHistory = [];
+let appPending = [];
+let appBusy = false;
+let appBubble = null;
+let appAnswer = '';
+let appStarted = 0;
+let appFirstTokenAt = 0;
+let appPieces = 0;
+
+const APP_ICONS = {
+  video: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>',
+  doc: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>',
+  file: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>'
+};
+
+function appFmtSize(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
+  return (n / (1024 * 1024)).toFixed(1).replace('.', ',') + ' MB';
+}
+function appIsTextFile(a) {
+  if (a.type.indexOf('text/') === 0) return true;
+  if (/^(application\/(json|xml|x-yaml|yaml|javascript))$/.test(a.type)) return true;
+  return /\.(txt|md|csv|json|log|xml|yml|yaml|ini|cfg|js|ts|py|java|kt|html|css|sh|bat|ps1)$/i.test(a.name);
+}
+function appAttachKind(a) {
+  if (a.type.indexOf('image/') === 0) return 'image';
+  if (a.type.indexOf('video/') === 0) return 'video';
+  if (appIsTextFile(a)) return 'text';
+  return 'file';
+}
+function appShowNotice(t) {
+  const n = document.getElementById('appAttachNotice');
+  if (t) { n.textContent = t; n.classList.remove('hidden'); }
+  else { n.textContent = ''; n.classList.add('hidden'); }
+}
+function renderAppPending() {
+  const row = document.getElementById('appAttachRow');
+  row.innerHTML = '';
+  row.classList.toggle('hidden', !appPending.length);
+  appPending.forEach((a, i) => {
+    const chip = document.createElement('div');
+    chip.className = 'chip';
+    const kind = appAttachKind(a);
+    if (kind === 'image') {
+      const im = document.createElement('img'); im.src = a.url; im.alt = '';
+      chip.appendChild(im);
+    } else if (kind === 'video') {
+      const v = document.createElement('video');
+      v.src = a.url; v.muted = true; v.playsInline = true; v.preload = 'metadata';
+      chip.appendChild(v);
+    } else {
+      const ic = document.createElement('span');
+      ic.className = 'cicon';
+      ic.innerHTML = kind === 'text' ? APP_ICONS.doc : APP_ICONS.file;
+      chip.appendChild(ic);
+    }
+    const label = document.createElement('span');
+    const nm = document.createElement('span'); nm.className = 'cname'; nm.textContent = a.name;
+    const sz = document.createElement('span'); sz.className = 'csize'; sz.textContent = appFmtSize(a.size);
+    label.appendChild(nm); label.appendChild(document.createElement('br')); label.appendChild(sz);
+    chip.appendChild(label);
+    const rm = document.createElement('button');
+    rm.className = 'cremove'; rm.textContent = '×';
+    rm.setAttribute('aria-label', 'Remover anexo ' + a.name);
+    rm.onclick = () => { URL.revokeObjectURL(appPending[i].url); appPending.splice(i, 1); renderAppPending(); };
+    chip.appendChild(rm);
+    row.appendChild(chip);
+  });
+}
+function addAppFiles(fileList) {
+  const refused = [];
+  for (const f of fileList) {
+    if (appPending.length >= APP_MAX_ATTACH) {
+      refused.push(f.name + ' (máximo de ' + APP_MAX_ATTACH + ' anexos por mensagem)');
+      continue;
+    }
+    if (f.size > APP_MAX_ATTACH_BYTES) {
+      refused.push(f.name + ' (' + appFmtSize(f.size) + ' — o limite é ' + appFmtSize(APP_MAX_ATTACH_BYTES) + ' por arquivo)');
+      continue;
+    }
+    if (f.size === 0) { refused.push(f.name + ' (arquivo vazio)'); continue; }
+    appPending.push({ file: f, name: f.name || 'arquivo', type: f.type || '', size: f.size, url: URL.createObjectURL(f) });
+  }
+  renderAppPending();
+  appShowNotice(refused.length ? 'Não anexei: ' + refused.join('; ') + '.' : '');
+}
+['appCameraInput','appPhotoInput','appVideoInput','appFileInput'].forEach(id => {
+  document.getElementById(id).addEventListener('change', e => {
+    addAppFiles(e.target.files); e.target.value = '';
+  });
+});
+/* Menu de anexos expansível (como no app do Muse): o botão + abre
+   Câmera/Fotos/Vídeos/Arquivos acima da caixa; cada opção abre o
+   seletor certo do Android (ver onShowFileChooser no MainActivity). */
+function toggleAppAttachMenu(force) {
+  const m = document.getElementById('appAttachMenu');
+  const open = force !== undefined ? force : m.classList.contains('hidden');
+  m.classList.toggle('hidden', !open);
+  document.getElementById('btnAppAttach').classList.toggle('open', open);
+}
+function chooseAppAttach(kind) {
+  toggleAppAttachMenu(false);
+  if (kind === 'camera') {
+    // Permissão pedida na hora; se faltar, o Android pergunta e o
+    // retorno chega em window.onCameraPermission.
+    let r = 'ok';
+    try { r = Android.prepareCamera(); } catch (e) {}
+    if (r !== 'ok') return;
+    document.getElementById('appCameraInput').click();
+  } else if (kind === 'photos') {
+    document.getElementById('appPhotoInput').click();
+  } else if (kind === 'videos') {
+    document.getElementById('appVideoInput').click();
+  } else {
+    document.getElementById('appFileInput').click();
+  }
+}
+window.onCameraPermission = granted => {
+  if (granted) document.getElementById('appCameraInput').click();
+  else appShowNotice('Sem permissão de câmera não dá para tirar foto por aqui — '
+    + 'use Fotos ou Arquivos, ou libere a câmera em Configurações → Apps → Constelação.');
+};
+document.addEventListener('click', e => {
+  const m = document.getElementById('appAttachMenu');
+  if (m.classList.contains('hidden')) return;
+  if (!m.contains(e.target) && !document.getElementById('btnAppAttach').contains(e.target))
+    toggleAppAttachMenu(false);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') toggleAppAttachMenu(false);
+});
+function appReadAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(new Error('não consegui ler ' + file.name));
+    r.readAsDataURL(file);
+  });
+}
+function appReadAsText(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(new Error('não consegui ler ' + file.name));
+    r.readAsText(file);
+  });
+}
+function appImageDataUrl(a) {
+  if (a.type === 'image/gif' && a.size <= 1500 * 1024) return appReadAsDataUrl(a.file);
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/jpeg', 0.85));
+      } catch (e) { reject(e); }
+    };
+    img.onerror = () => appReadAsDataUrl(a.file).then(resolve, reject);
+    img.src = a.url;
+  });
+}
+/* Vídeo/PDF/binário: guarda no coordenador pela ponte do app. */
+async function appUploadBinary(a) {
+  const dataUrl = await appReadAsDataUrl(a.file);
+  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+  let d = null;
+  try { d = JSON.parse(Android.saveChatAttachment(a.name, base64)); } catch (e) {}
+  if (!d || !d.ok)
+    throw new Error('não consegui guardar ' + a.name + ' no coordenador'
+      + (d && d.error ? ' (' + d.error + ')' : '') + '.');
+  return d;
+}
+async function prepareAppAttachments(list) {
+  const images = [], notes = [], storedNotes = [];
+  for (const a of list) {
+    const kind = appAttachKind(a);
+    if (kind === 'image') {
+      images.push(await appImageDataUrl(a));
+      notes.push('[Foto anexada: ' + a.name + ']');
+    } else if (kind === 'text') {
+      const txt = await appReadAsText(a.file);
+      const cut = txt.length > APP_MAX_TEXT_CHARS;
+      notes.push('[Documento anexado: ' + a.name + ' (' + appFmtSize(a.size) + ')'
+        + (cut ? ', mostrando os primeiros ' + APP_MAX_TEXT_CHARS + ' caracteres' : '')
+        + ']\n```\n' + txt.slice(0, APP_MAX_TEXT_CHARS) + '\n```');
+      if (cut) storedNotes.push(a.name + ' é grande: só os primeiros ' + APP_MAX_TEXT_CHARS + ' caracteres entraram na conversa.');
+    } else {
+      const saved = await appUploadBinary(a);
+      notes.push('[Arquivo anexado: ' + a.name + ' (' + (a.type || 'tipo desconhecido') + ', '
+        + appFmtSize(a.size) + '). O modelo não lê vídeo nem arquivo binário (PDF etc.); '
+        + 'o arquivo ficou guardado no coordenador em ' + saved.path + '. '
+        + 'Não finja que leu o conteúdo — se perguntarem sobre ele, explique isso.]');
+      storedNotes.push(a.name + ': o modelo não lê este tipo de arquivo — ficou guardado no coordenador em ' + saved.path + '.');
+    }
+  }
+  return { images, notes, storedNotes };
+}
+function appAddMsg(role, text) {
+  const hint = document.getElementById('appEmptyHint');
+  if (hint) hint.remove();
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  div.textContent = text;
+  document.getElementById('appMessages').appendChild(div);
+  scrollAppMessages(true);
+  return div;
+}
+function appAddUserMsg(text, list) {
+  const hint = document.getElementById('appEmptyHint');
+  if (hint) hint.remove();
+  const div = document.createElement('div');
+  div.className = 'msg user';
+  if (list.length) {
+    const row = document.createElement('div');
+    row.className = 'mattach';
+    list.forEach(a => {
+      const kind = appAttachKind(a);
+      if (kind === 'image') {
+        const im = document.createElement('img'); im.src = a.url; im.alt = a.name;
+        row.appendChild(im);
+      } else if (kind === 'video') {
+        const v = document.createElement('video');
+        v.src = a.url; v.controls = true; v.playsInline = true; v.preload = 'metadata';
+        row.appendChild(v);
+      } else {
+        const f = document.createElement('span');
+        f.className = 'mfile';
+        f.innerHTML = (kind === 'text' ? APP_ICONS.doc : APP_ICONS.file);
+        const nm = document.createElement('span'); nm.textContent = a.name;
+        const sz = document.createElement('span'); sz.className = 'csize'; sz.textContent = appFmtSize(a.size);
+        f.appendChild(nm); f.appendChild(sz);
+        row.appendChild(f);
+      }
+    });
+    div.appendChild(row);
+  }
+  if (text) {
+    const s = document.createElement('span');
+    s.textContent = text;
+    div.appendChild(s);
+  }
+  document.getElementById('appMessages').appendChild(div);
+  scrollAppMessages(true);
+  return div;
+}
+function appAddNote(text) {
+  const div = document.createElement('div');
+  div.className = 'msg note';
+  div.textContent = text;
+  document.getElementById('appMessages').appendChild(div);
+  scrollAppMessages(true);
+}
+function clearAppChat() {
+  appHistory = [];
+  appToolCards = {};
+  appPending = [];
+  renderAppPending();
+  appShowNotice('');
+  document.getElementById('appMessages').innerHTML =
+    '<div id="appEmptyHint">Converse com o modelo do cluster.<br>Quem responde é o GGUF dividido entre os aparelhos pareados.<br>Dá para anexar foto, vídeo e documentos pelo botão +.</div>';
+}
+/* Fotos só viajam na mensagem mais recente (igual à web). */
+function appHistoryForWire() {
+  let lastImageIdx = -1;
+  appHistory.forEach((m, i) => { if (Array.isArray(m.content)) lastImageIdx = i; });
+  return appHistory.map((m, i) => {
+    if (!Array.isArray(m.content) || i === lastImageIdx) return m;
+    const text = m.content.filter(p => p.type === 'text').map(p => p.text).join('\n');
+    return { role: m.role, content: text + '\n[foto enviada antes nesta conversa]' };
+  });
+}
+async function sendAppChat() {
+  const q = document.getElementById('appChatIn').value.trim();
+  const list = appPending.slice();
+  if ((!q && !list.length) || appBusy) return;
+  appBusy = true;
+  document.getElementById('btnAppSend').disabled = true;
+  document.getElementById('btnAppAttach').disabled = true;
+  appShowNotice('');
+  let prep;
+  try {
+    prep = await prepareAppAttachments(list);
+  } catch (e) {
+    appShowNotice('Erro no anexo: ' + e.message);
+    appBusy = false;
+    document.getElementById('btnAppSend').disabled = false;
+    document.getElementById('btnAppAttach').disabled = false;
+    return;
+  }
+  document.getElementById('appChatIn').value = '';
+  appAutoGrow();
+  appPending = [];
+  renderAppPending();
+  appAddUserMsg(q, list);
+  if (prep.storedNotes.length) appAddNote(prep.storedNotes.join(' '));
+  const text = [q].concat(prep.notes).filter(Boolean).join('\n\n');
+  let content;
+  if (prep.images.length) {
+    content = [{ type: 'text', text: text || 'Veja a foto anexada.' }];
+    prep.images.forEach(u => content.push({ type: 'image_url', image_url: { url: u } }));
+  } else {
+    content = text;
+  }
+  appHistory.push({ role: 'user', content });
+  appBubble = appAddMsg('assistant', '');
+  appAnswer = '';
+  appPieces = 0;
+  appFirstTokenAt = 0;
+  appStarted = performance.now();
+  document.getElementById('mascot').src = 'trabalhando.gif';
+  Android.chatStream(JSON.stringify({ messages: appHistoryForWire() }));
+}
+window.onAppChatChunk = function (piece) {
+  if (!appBubble) return;
+  if (!appFirstTokenAt) appFirstTokenAt = performance.now();
+  appPieces++;
+  appAnswer += piece;
+  appBubble.textContent = appAnswer;
+  scrollAppMessages(false);
+};
+window.onAppChatDone = function (json) {
+  let d = {};
+  try { d = JSON.parse(json); } catch (e) {}
+  if (appBubble) {
+    if (d.ok) {
+      if (!appAnswer) appAnswer = '(o modelo não respondeu nada)';
+      appBubble.textContent = appAnswer;
+      appHistory.push({ role: 'assistant', content: appAnswer });
+      const genSec = appFirstTokenAt ? (performance.now() - appFirstTokenAt) / 1000 : 0;
+      const tps = d.tps || (genSec > 0.2 && appPieces > 1 ? appPieces / genSec : 0);
+      const meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = (tps ? '≈ ' + Number(tps).toFixed(1) + ' tokens/s · ' : '')
+        + ((performance.now() - appStarted) / 1000).toFixed(1) + 's no total';
+      appBubble.appendChild(meta);
+    } else {
+      appBubble.className = 'msg assistant error';
+      appBubble.textContent = 'Erro: ' + (d.error || 'erro desconhecido no chat');
+      appHistory.pop();
+    }
+  }
+  appBubble = null;
+  appBusy = false;
+  document.getElementById('btnAppSend').disabled = false;
+  document.getElementById('btnAppAttach').disabled = false;
+  refresh();
+};
+function appAutoGrow() {
+  const t = document.getElementById('appChatIn');
+  t.style.height = 'auto';
+  t.style.height = Math.min(150, t.scrollHeight) + 'px';
+}
+document.getElementById('appChatIn').addEventListener('input', appAutoGrow);
+document.getElementById('appChatIn').addEventListener('focus', () => {
+  syncAppHeight();
+  setTimeout(() => scrollAppMessages(false), 120);
+  setTimeout(() => scrollAppMessages(false), 380);
+});
+document.getElementById('appChatIn').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAppChat(); }
+});
+/* ---------- Conectores: ferramentas locais + MCP ---------- */
+const CONN_ICONS = {
+  busca_web: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+  calculadora: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h.01M12 19h.01M16 19h.01"/></svg>',
+  data_hora: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  documento: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>',
+  mcp: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M5 8h14v3a7 7 0 0 1-14 0z"/><path d="M12 18v4"/></svg>'
+};
+let lastConnectorsSig = '';
+function connShowMsg(t) {
+  const m = document.getElementById('connMsg');
+  if (t) { m.textContent = t; m.classList.remove('hidden'); }
+  else { m.textContent = ''; m.classList.add('hidden'); }
+}
+function renderConnectors() {
+  if (!S.connectors) return;
+  renderWhatsApp(S.connectors.whatsapp);
+  const sig = JSON.stringify(S.connectors);
+  if (sig === lastConnectorsSig) return; // não redesenha a cada ciclo
+  lastConnectorsSig = sig;
+  const list = document.getElementById('builtinList');
+  list.innerHTML = (S.connectors.builtins || []).map(b => `
+    <div class="connRow">
+      <div class="connIcon">${CONN_ICONS[b.id] || CONN_ICONS.mcp}</div>
+      <div class="connInfo">
+        <div class="connName">${esc(b.name)}</div>
+        <div class="connDesc">${esc(b.description)}</div>
+        <div class="connStatus ${b.enabled ? 'ok' : ''}">${esc(b.status)}</div>
+      </div>
+      <label class="switch" aria-label="Ligar ${esc(b.name)}">
+        <input type="checkbox" ${b.enabled ? 'checked' : ''}
+               onchange="toggleConnector('${esc(b.id)}', this.checked)">
+        <span class="track"></span>
+      </label>
+    </div>`).join('');
+  const servers = S.connectors.mcpServers || [];
+  const mcpList = document.getElementById('mcpList');
+  if (!servers.length) {
+    mcpList.innerHTML = '<p class="sub" style="padding:12px 0">Nenhum servidor MCP cadastrado. Se você já roda um na rede de casa, informe o endereço acima.</p>';
+    return;
+  }
+  mcpList.innerHTML = servers.map(s => `
+    <div class="connRow">
+      <div class="connIcon">${CONN_ICONS.mcp}</div>
+      <div class="connInfo">
+        <div class="connName">${esc(s.name)}</div>
+        <div class="connDesc">${esc(s.url)}</div>
+        <div class="connStatus ${s.lastError ? 'err' : (s.enabled ? 'ok' : '')}">${esc(s.status)}${s.enabled ? '' : ' · desligado'}${s.lastError ? ' — ' + esc(s.lastError) : ''}</div>
+        ${(s.tools && s.tools.length) ? '<div class="mcpTools">' + s.tools.map(t =>
+          '<b>' + esc(t.name) + '</b>' + (t.description ? ' — ' + esc(t.description) : '')).join('<br>') + '</div>' : ''}
+        <div class="buttonRow">
+          <button class="btn secondary" onclick="refreshMcpUi('${esc(s.id)}')">Atualizar ferramentas</button>
+          <button class="btn secondary" onclick="removeMcpUi('${esc(s.id)}', '${esc(s.name)}')">Remover</button>
+        </div>
+      </div>
+      <label class="switch" aria-label="Ligar servidor ${esc(s.name)}">
+        <input type="checkbox" ${s.enabled ? 'checked' : ''}
+               onchange="toggleMcp('${esc(s.id)}', this.checked)">
+        <span class="track"></span>
+      </label>
+    </div>`).join('');
+}
+function toggleConnector(id, enabled) {
+  const r = Android.setConnector(id, enabled);
+  if (r !== 'ok') connShowMsg(r);
+  lastConnectorsSig = '';
+  refresh();
+}
+function toggleMcp(id, enabled) {
+  const r = Android.setMcpEnabled(id, enabled);
+  if (r !== 'ok') connShowMsg(r);
+  lastConnectorsSig = '';
+  refresh();
+}
+function addMcp() {
+  const name = document.getElementById('mcpName').value.trim();
+  const url = document.getElementById('mcpUrl').value.trim();
+  if (!url) { connShowMsg('Informe o endereço do servidor MCP na rede de casa.'); return; }
+  const btn = document.getElementById('btnAddMcp');
+  btn.disabled = true;
+  btn.textContent = 'Conectando e listando ferramentas…';
+  connShowMsg('');
+  // setTimeout deixa a tela pintar antes da chamada que espera a rede.
+  setTimeout(() => {
+    let r;
+    try { r = Android.addMcpServer(name, url); }
+    catch (e) { r = 'Erro ao adicionar: ' + e.message; }
+    btn.disabled = false;
+    btn.textContent = 'Adicionar e testar';
+    if (r === 'ok') {
+      document.getElementById('mcpName').value = '';
+      document.getElementById('mcpUrl').value = '';
+      connShowMsg('Servidor MCP conectado e ligado. As ferramentas dele já entram no chat, com aprovação a cada chamada.');
+    } else {
+      connShowMsg(r);
+    }
+    lastConnectorsSig = '';
+    refresh();
+  }, 60);
+}
+function refreshMcpUi(id) {
+  connShowMsg('Atualizando ferramentas do servidor MCP…');
+  setTimeout(() => {
+    let r;
+    try { r = Android.refreshMcp(id); }
+    catch (e) { r = 'Erro ao atualizar: ' + e.message; }
+    connShowMsg(r === 'ok' ? 'Ferramentas atualizadas.' : 'Não consegui atualizar: ' + r);
+    lastConnectorsSig = '';
+    refresh();
+  }, 60);
+}
+function removeMcpUi(id, name) {
+  if (!confirm('Remover o servidor MCP "' + name + '"?')) return;
+  const r = Android.removeMcp(id);
+  if (r !== 'ok') connShowMsg(r);
+  lastConnectorsSig = '';
+  refresh();
+}
+
+/* ---------- Conector WhatsApp + bot ---------- */
+let lastWaSig = '';
+function waMsg(t) { connShowMsg(t); }
+function toggleWhatsapp(on) {
+  const r = Android.setWhatsappEnabled(on);
+  if (r !== 'ok') waMsg(r);
+  lastWaSig = ''; refresh();
+}
+function waConnect() {
+  const r = Android.whatsappConnect();
+  waMsg(r === 'ok' ? 'Conectando… se pedir QR, escaneie com o WhatsApp do seu celular.' : r);
+  lastWaSig = ''; refresh();
+}
+function waDisconnect() { Android.whatsappDisconnect(); lastWaSig = ''; refresh(); }
+function waLogout() {
+  if (!confirm('Apagar a sessão do WhatsApp neste aparelho? Você precisará escanear o QR de novo para reconectar.')) return;
+  Android.whatsappLogout(); lastWaSig = ''; refresh();
+}
+function waBotMode(mode) {
+  if (mode === 'auto' && !confirm('Modo automático: o bot responde sozinho, sem sua aprovação. Isso aumenta o risco de restrição do número. Recomendado: número separado. Ligar mesmo assim?')) { lastWaSig=''; refresh(); return; }
+  const r = Android.setWhatsappBotMode(mode);
+  if (r !== 'ok') waMsg(r);
+  lastWaSig = ''; refresh();
+}
+function waChatMode(jid, mode) {
+  const r = Android.setWhatsappChatMode(jid, mode);
+  if (r !== 'ok') waMsg(r);
+  lastWaSig = ''; refresh();
+}
+function waBotDecide(id, approved) {
+  const r = Android.decideWhatsappBot(id, approved);
+  if (r !== 'ok') waMsg(r);
+  lastWaSig = ''; refresh();
+}
+function waStopBot() {
+  Android.stopWhatsappBot();
+  waMsg('Bot parado. Modo voltou para Desligado e respostas pendentes foram descartadas.');
+  lastWaSig = ''; refresh();
+}
+function waRefreshChats() { Android.refreshWhatsappChats(); setTimeout(refresh, 1200); }
+function waModeLabel(m) {
+  return m === 'auto' ? 'Automático' : (m === 'approval' ? 'Com aprovação' : 'Desligado');
+}
+function renderWhatsApp(wa) {
+  const body = document.getElementById('waBody');
+  if (!body) return;
+  if (!wa) { body.innerHTML = '<p class="sub">Conector indisponível nesta versão.</p>'; return; }
+  const sig = JSON.stringify(wa);
+  if (sig === lastWaSig) return;
+  // Mesma família do bug do código de pareamento: não reconstruir o
+  // corpo enquanto um seletor (modo por conversa) está em uso — a
+  // reconstrução fecharia a lista aberta. Adia para o próximo ciclo.
+  const active = document.activeElement;
+  if (active && active.tagName === 'SELECT' && body.contains(active)) return;
+  lastWaSig = sig;
+  document.getElementById('waEnabled').checked = !!wa.enabled;
+  document.getElementById('waPhone').textContent = wa.phoneMasked ? '· ' + wa.phoneMasked : '';
+  const st = document.getElementById('waStatus');
+  const statusLabel = { conectado: 'conectado', conectando: 'conectando…',
+    aguardando_qr: 'aguardando leitura do QR', desconectado: 'desconectado',
+    erro: 'erro' }[wa.status] || wa.status;
+  st.textContent = (wa.enabled ? statusLabel : 'desligado')
+    + (wa.statusDetail ? ' — ' + wa.statusDetail : '');
+  st.className = 'connStatus' + (wa.status === 'conectado' ? ' ok'
+    : (wa.status === 'erro' ? ' err' : ''));
+  let h = '';
+  if (!wa.engineEmbedded)
+    h += '<p class="waWarn">Motor WhatsApp não embutido neste APK. Instale o APK completo da Constelação.</p>';
+  if (wa.enabled && wa.status !== 'conectado') {
+    if (wa.qrPng) {
+      h += '<img class="waQr" alt="QR de pareamento do WhatsApp" src="data:image/png;base64,' + wa.qrPng + '">';
+      h += '<p class="sub" style="text-align:center">No seu celular: WhatsApp → Configurações → Aparelhos conectados → Conectar aparelho → aponte para este QR.</p>';
+    }
+    h += '<button class="btn" onclick="waConnect()">' + (wa.hasSession ? 'Conectar' : 'Conectar e mostrar QR') + '</button>';
+  }
+  if (wa.enabled && (wa.status === 'conectado' || wa.status === 'conectando' || wa.status === 'aguardando_qr'))
+    h += '<button class="btn secondary" onclick="waDisconnect()">Desconectar</button>';
+  if (wa.hasSession)
+    h += '<button class="btn secondary" onclick="waLogout()">Apagar sessão neste aparelho</button>';
+
+  if (wa.enabled) {
+    h += '<div class="fieldLabel">Bot no WhatsApp</div>';
+    h += '<p class="sub">Desligado: só ferramentas no chat. Com aprovação: mensagem que chega gera resposta preparada, que só envia após sua aprovação aqui. Automático: o bot responde sozinho (só conversas individuais; grupo só se você escolher na conversa).</p>';
+    h += '<div class="segRow">'
+      + ['off','approval','auto'].map(m =>
+          '<button class="' + (wa.botMode === m ? 'on' + (m === 'auto' ? ' auto' : '') : '')
+          + '" onclick="waBotMode(\'' + m + '\')">' + waModeLabel(m) + '</button>').join('')
+      + '</div>';
+    if (wa.botMode === 'auto')
+      h += '<p class="waWarn"><b>Automático ligado:</b> respostas saem sem sua aprovação. Risco maior de restrição do número — recomendado número separado. Use o botão abaixo para parar na hora.</p>';
+    if (wa.botMode !== 'off')
+      h += '<button class="btn secondary" onclick="waStopBot()">Parar bot agora</button>';
+    h += '<p class="sub" style="margin-top:8px">O bot usa o modelo do cluster: com o cluster parado ou sem modelo, ele registra no histórico abaixo que não respondeu. Intervalo mínimo de 20s entre respostas na mesma conversa.</p>';
+
+    const pending = wa.pendingBot || [];
+    if (pending.length) {
+      h += '<div class="fieldLabel">Respostas aguardando sua aprovação</div>';
+      h += pending.map(p => '<div class="botCard">'
+        + '<div><b>' + esc(p.chatName) + '</b></div>'
+        + '<div class="bQ">' + esc(p.sender) + ': ' + esc(p.question) + '</div>'
+        + '<div class="bR">Resposta preparada: ' + esc(p.reply) + '</div>'
+        + '<div class="tBtns"><button class="tApprove" style="border:none;color:#fff;background:linear-gradient(135deg,#2563eb,#0ea5e9)" onclick="waBotDecide(\'' + esc(p.id) + '\', true)">Aprovar e enviar</button>'
+        + '<button class="tDeny" style="border:1px solid rgba(147,197,253,.5);color:#dbeafe;background:rgba(255,255,255,.07)" onclick="waBotDecide(\'' + esc(p.id) + '\', false)">Não enviar</button></div>'
+        + '</div>').join('');
+    }
+
+    const chats = wa.chats || [];
+    if (wa.status === 'conectado') {
+      h += '<div class="fieldLabel">Modo por conversa</div>';
+      h += '<p class="sub">Padrão segue o modo geral acima (grupo nasce desligado). Escolha por conversa para liberar ou travar uma específica.</p>';
+      if (!chats.length) h += '<p class="sub">Nenhuma conversa no histórico local ainda.</p>';
+      h += chats.slice(0, 15).map(c => {
+        const cur = (wa.chatModes || {})[c.jid] || 'padrao';
+        const opts = [['padrao','Padrão'],['off','Desligado'],['approval','Com aprovação'],['auto','Automático']]
+          .map(o => '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('');
+        return '<div class="chatModeRow"><span class="cName">' + esc(c.name)
+          + (c.isGroup ? ' (grupo)' : '') + '</span>'
+          + '<select onchange="waChatMode(\'' + esc(c.jid) + '\', this.value)">' + opts + '</select></div>';
+      }).join('');
+      h += '<button class="btn secondary" onclick="waRefreshChats()">Atualizar conversas</button>';
+    }
+
+    const audit = wa.audit || [];
+    if (audit.length) {
+      h += '<div class="fieldLabel">Registro do bot</div>';
+      h += audit.slice(0, 20).map(a => '<div class="auditItem">'
+        + '<div class="aMeta">' + esc(new Date(a.ts).toLocaleString('pt-BR'))
+        + ' · ' + esc(a.chatName) + ' · ' + esc(a.mode) + ' · ' + esc(a.outcome) + '</div>'
+        + (a.question ? '<div class="aQ">Pergunta: ' + esc(a.question) + '</div>' : '')
+        + (a.reply ? '<div>Resposta: ' + esc(a.reply) + '</div>' : '')
+        + '</div>').join('');
+    }
+  }
+  body.innerHTML = h;
+}
+
+/* Cartão de ferramenta/aprovação na conversa do app. */
+let appToolCards = {};
+const TOOL_PLUG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M5 8h14v3a7 7 0 0 1-14 0z"/><path d="M12 18v4"/></svg>';
+function toolPhaseText(ev) {
+  switch (ev.phase) {
+    case 'approval': return 'quer usar esta ferramenta';
+    case 'running': return 'usando…';
+    case 'done': return 'ferramenta usada';
+    case 'denied': return 'não executado';
+    case 'error': return 'erro na ferramenta';
+    default: return ev.phase;
+  }
+}
+window.onAppChatTool = function (json) {
+  let ev = {};
+  try { ev = JSON.parse(json); } catch (e) { return; }
+  const hint = document.getElementById('appEmptyHint');
+  if (hint) hint.remove();
+  let card = appToolCards[ev.id];
+  if (!card) {
+    card = document.createElement('div');
+    appToolCards[ev.id] = card;
+    const box = document.getElementById('appMessages');
+    if (appBubble && appBubble.parentNode === box) box.insertBefore(card, appBubble);
+    else box.appendChild(card);
+  }
+  card.className = 'toolCard' + (ev.phase === 'denied' || ev.phase === 'error' ? ' ' + ev.phase : '');
+  let html = '<div class="tTitle">' + TOOL_PLUG + '<span>' + esc(ev.label || ev.tool)
+    + ' · ' + esc(toolPhaseText(ev)) + '</span></div>';
+  if (ev.summary) html += '<div class="tSummary">' + esc(ev.summary) + '</div>';
+  if (ev.detail) html += '<div class="tDetail">' + esc(ev.detail) + '</div>';
+  card.innerHTML = html;
+  if (ev.phase === 'approval') {
+    const btns = document.createElement('div');
+    btns.className = 'tBtns';
+    const yes = document.createElement('button');
+    yes.className = 'tApprove'; yes.textContent = 'Aprovar';
+    const no = document.createElement('button');
+    no.className = 'tDeny'; no.textContent = 'Não aprovar';
+    yes.onclick = () => decideAppTool(ev.id, true, btns);
+    no.onclick = () => decideAppTool(ev.id, false, btns);
+    btns.appendChild(yes); btns.appendChild(no);
+    card.appendChild(btns);
+  }
+  scrollAppMessages(true);
+};
+function decideAppTool(id, approved, btns) {
+  btns.querySelectorAll('button').forEach(b => { b.disabled = true; });
+  let r;
+  try { r = Android.approveTool(id, approved); }
+  catch (e) { r = 'Erro: ' + e.message; }
+  if (r !== 'ok') alert(r);
+}
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+/* Lista de trabalhadores sem destruir o campo do código: o ciclo de
+   estado roda a cada 2,5s e reconstruir o innerHTML apagava os
+   dígitos, tirava o foco e fechava o teclado no meio da digitação
+   (relato do Naofumi com print, 0.7.3). A lista só reconstrói
+   quando algo estrutural muda (aparelho entra/sai, pareia, estado);
+   temperatura e afins atualizam no lugar. E quando reconstrói,
+   preserva o código já digitado, o foco e a posição do cursor. */
+let lastWorkersSig = null;
+function workerMeta(w) {
+  return w.ip + ' · ' + (w.memGb || '?') + ' GB · '
+    + (w.tempC >= 0 ? w.tempC + ' °C · ' : '')
+    + (w.paired ? 'pareado' : (w.state || 'aguardando código'))
+    + (w.requireCode === false ? ' · sem código' : '')
+    + (w.backend ? ' · ' + w.backend + ' · ' + (w.threads || '?') + ' threads' : '');
+}
+function renderWorkers(ws) {
+  const list = document.getElementById('workerList');
+  // Assinatura sem os campos voláteis (temperatura muda a cada ciclo).
+  const sig = JSON.stringify(ws.map(w => [w.ip, w.name, w.memGb,
+    w.paired, w.state, w.backend, w.threads, w.requireCode]));
+  if (sig === lastWorkersSig) {
+    // Nada estrutural mudou: só a linha de meta (temperatura) no lugar,
+    // sem tocar nos campos de código nem no foco/teclado.
+    ws.forEach(w => {
+      const meta = list.querySelector('[data-worker="' + w.ip + '"] .meta');
+      if (meta) meta.textContent = workerMeta(w);
+    });
+    return;
+  }
+  lastWorkersSig = sig;
+  // Reconstrução de verdade: guarda código digitado, foco e cursor.
+  const typed = {};
+  list.querySelectorAll('input[id^="code-"]').forEach(inp => {
+    typed[inp.id.slice(5)] = inp.value;
+  });
+  const active = document.activeElement;
+  const focusIp = active && active.id && active.id.startsWith('code-')
+    ? active.id.slice(5) : null;
+  const selStart = focusIp ? active.selectionStart : null;
+  const selEnd = focusIp ? active.selectionEnd : null;
+  if (!ws.length) {
+    list.innerHTML = '<p class="sub" style="padding:12px 0">Nenhum trabalhador conectado. Ligue o modo Trabalhador no outro aparelho, na mesma rede de casa, e toque em Procurar trabalhadores.</p>';
+    return;
+  }
+  list.innerHTML = ws.map(w => `
+      <div class="worker" data-worker="${esc(w.ip)}">
+        <div class="dot ${w.paired ? 'ok' : ''}"></div>
+        <div class="info">
+          <div class="name">${esc(w.name)}</div>
+          <div class="meta">${esc(workerMeta(w))}</div>
+        </div>
+        ${w.paired ? '' : w.requireCode === false
+          ? `<button onclick="pair('${esc(w.ip)}', '')">Parear sem código</button>`
+          : `<input type="text" inputmode="numeric" maxlength="6" placeholder="código" id="code-${esc(w.ip)}" value="${esc(typed[w.ip] || '')}">
+        <button onclick="pair('${esc(w.ip)}', document.getElementById('code-${esc(w.ip)}').value)">Parear</button>`}
+      </div>`).join('');
+  if (focusIp) {
+    const inp = document.getElementById('code-' + focusIp);
+    if (inp) {
+      inp.focus();
+      try { inp.setSelectionRange(selStart, selEnd); } catch (e) { /* inputmode numérico */ }
+    }
+  }
+}
+let initialTabDone = false;
+function refresh() {
+  try { S = JSON.parse(Android.state()); } catch (e) {
+    document.getElementById('statusLine').textContent =
+      '● erro ao ler o estado do app: ' + e.message;
+    return;
+  }
+  // O app abre no Chat (direção do Naofumi, substitui o Coordenador
+  // como tela principal). Se trabalhador/cluster já estiver no ar,
+  // a linha de estado e o menu lateral mostram o que está rodando.
+  if (!initialTabDone) {
+    initialTabDone = true;
+    showTab('chat');
+  }
+  const working = S.rpcRunning || S.llamaRunning || S.sdRunning || S.imageGenerating || S.imageDownloading || appBusy;
+  const mascot = document.getElementById('mascot');
+  const mascotSrc = working ? 'trabalhando.gif' : 'ocioso.gif';
+  if (!mascot.src.endsWith(mascotSrc)) mascot.src = mascotSrc;
+  const runningLine =
+    S.mode === 'trabalhador' ? '● trabalhador · ' + S.workerState
+    : S.mode === 'coordenador' ? '● coordenador · ' + S.coordState
+    : null;
+  document.getElementById('statusLine').textContent =
+    runningLine
+      ? runningLine + (currentTab === 'chat' && !S.llamaRunning
+          ? ' · nenhum modelo carregado' : '')
+      : currentTab === 'chat'
+        ? '● nenhum modelo carregado — inicie o cluster no Coordenador (menu lateral) para conversar'
+        : '● parado · cluster de celulares para IA local';
+  document.getElementById('drawerStatus').textContent =
+    runningLine || '● parado · nada rodando neste aparelho';
+  document.getElementById('pairBox').classList.toggle('hidden', S.mode !== 'trabalhador');
+  const requireCode = S.requirePairCode !== false;
+  document.getElementById('requireCode').checked = requireCode;
+  document.getElementById('pairCodeWarn').classList.toggle('hidden', requireCode);
+  document.getElementById('pairCodeStatus').textContent = requireCode
+    ? 'Código exigido (padrão seguro)'
+    : 'Sem código — conexão direta liberada neste aparelho';
+  document.getElementById('pairCodeStatus').className =
+    'connStatus' + (requireCode ? ' ok' : ' err');
+  document.getElementById('pairCodeLabel').textContent = requireCode
+    ? 'Código de pareamento (digite no coordenador):'
+    : 'Pareamento sem código neste aparelho:';
+  const pairCodeEl = document.getElementById('pairCode');
+  pairCodeEl.textContent = requireCode ? (S.pairingCode || '------') : 'sem código';
+  pairCodeEl.style.fontSize = requireCode ? '' : '30px';
+  pairCodeEl.style.letterSpacing = requireCode ? '' : '2px';
+  document.getElementById('dRequireCode').textContent = requireCode
+    ? 'exigido (6 dígitos)' : 'NÃO exigido — conecta direto sem código';
+  document.getElementById('dPairMode').textContent = S.lastPairMode || '—';
+  document.getElementById('apiKey').textContent = S.pairingCode || '------';
+  document.getElementById('btnWorker').textContent = S.mode === 'trabalhador' ? 'Desligar trabalhador' : 'Ligar trabalhador';
+  document.getElementById('btnWorker').className = 'btn' + (S.mode === 'trabalhador' ? ' danger' : '');
+  document.getElementById('btnCoord').textContent = S.mode === 'coordenador' ? 'Parar cluster' : 'Iniciar cluster';
+  document.getElementById('btnCoord').className = 'btn' + (S.mode === 'coordenador' ? ' danger' : '');
+  document.getElementById('btnCoord').disabled = false;
+  document.getElementById('btnWorker').disabled = false;
+  document.getElementById('coordMsg').textContent = S.coordMessage
+    || (S.mode === 'coordenador' ? S.coordState : '');
+  document.getElementById('workerMsg').textContent = S.workerMessage || '';
+  document.getElementById('btnPickModel').classList.toggle('highlight',
+    S.mode === 'coordenador' && !S.modelReady);
+  document.getElementById('wState').textContent = S.workerState;
+  document.getElementById('wPerf').textContent = perfSummary();
+  document.getElementById('cPerf').textContent = perfSummary();
+  document.getElementById('wTemp').textContent = S.tempC >= 0 ? S.tempC + ' °C' : '—';
+  document.getElementById('wBatt').textContent = S.batteryPct >= 0
+    ? S.batteryPct + '%' + (S.charging ? ' · na tomada' : ' · fora da tomada') : '—';
+  document.getElementById('wIp').textContent = S.ip;
+  document.getElementById('wTsIp').textContent = S.tailscaleIp || '—';
+  document.getElementById('apiUrl').textContent = S.apiUrl;
+  document.getElementById('webUrl').textContent = S.webUrl || '—';
+  document.getElementById('webKey').textContent = S.pairingCode || '------';
+  const webAddrs = S.webAddresses || [];
+  document.getElementById('webAlt').innerHTML = webAddrs.length > 1
+    ? webAddrs.slice(1).map(a =>
+        '<div class="row"><span>Outro endereço (' + esc(a.label) + ')</span><span>'
+        + esc(a.url) + '</span></div>').join('')
+    : '';
+  document.getElementById('webState').textContent = S.webRunning
+    ? 'NO AR — escutando na rede local, porta ' + (S.webPort || 8081)
+      + ' · autoteste: ' + (S.webSelfTest || '—')
+    : (S.webError ? S.webError : 'parada — sobe ao iniciar o cluster');
+  document.getElementById('dWeb').textContent = (S.webUrl || '—')
+    + (S.webRunning ? ' · NO AR' : ' · parada')
+    + (S.webError ? ' · ' + S.webError : '');
+  document.getElementById('dWebBind').textContent = S.webBind || '—';
+  document.getElementById('dWebSelf').textContent = S.webSelfTest || '—';
+  document.getElementById('dWebAccess').textContent = S.webLastAccess || '—';
+  document.getElementById('dAddrs').textContent = webAddrs.length
+    ? webAddrs.map(a => a.ip + ' (' + a.iface + ', ' + a.label + ')').join(' · ')
+    : 'nenhum endereço de rede local';
+  document.getElementById('dDefaultNet').textContent = S.defaultNetwork || '—';
+  document.getElementById('dVpn').textContent = S.vpnActive ? 'sim' : 'não';
+  document.getElementById('dWifiIp').textContent = S.wifiIp || '—';
+  document.getElementById('dPairRoute').textContent = S.lastPairRoute || '—';
+  document.getElementById('dRpcRoute').textContent = S.rpcRoute || '—';
+  document.getElementById('dAnexos').textContent = (S.anexosCount || 0)
+    + ' arquivo(s) em ' + (S.anexosDir || 'anexos/');
+  document.getElementById('modelName').textContent = S.modelName
+    ? S.modelName
+    : 'Nenhum modelo escolhido. O arquivo é copiado para dentro do app.';
+  // Chat: mesma barra de estado da página web.
+  document.getElementById('barModelApp').textContent = S.modelName || 'nenhum — escolha no Coordenador';
+  const pairedWs = (S.workers || []).filter(w => w.paired);
+  document.getElementById('barWorkersApp').textContent = pairedWs.length
+    ? pairedWs.map(w => w.name).join(', ')
+    : 'nenhum (coordenador sozinho)';
+  document.getElementById('barEngineApp').textContent =
+    (S.effectiveBackend || 'CPU') + ' · ' + (S.effectiveThreads || '?') + ' threads';
+  document.getElementById('chatNoModel').classList.toggle('hidden', !!S.llamaRunning);
+  document.getElementById('barConnectorsApp').textContent =
+    (S.connectors && S.connectors.summary) || 'nenhum ligado';
+  document.getElementById('dConnectors').textContent = S.connectorsDiag || '—';
+  renderConnectors();
+  const ws = S.workers || [];
+  let mem = S.ramGb || 0;
+  ws.forEach(w => { if (w.paired) mem += (w.memGb || 0); });
+  document.getElementById('clusterMem').textContent = mem + ' GB';
+  renderWorkers(ws);
+  document.getElementById('imageEngine').textContent = S.hasSd
+    ? (S.sdRunning ? 'embutido · gerando' : 'embutido · ' + (S.effectiveBackend || 'CPU'))
+    : 'NÃO embutido neste APK';
+  document.getElementById('imageModelName').textContent = S.imageModelName || 'nenhum';
+  document.getElementById('imageState').textContent = S.imageState || 'sem modelo';
+  document.getElementById('imageStatus').textContent = S.imageStatus || '';
+  document.getElementById('btnDownloadImageModel').disabled = !!S.imageDownloading || !!S.imageGenerating;
+  document.getElementById('btnDownloadImageModel').textContent = S.imageModelReady
+    ? 'Modelo recomendado instalado' : 'Baixar modelo recomendado (1,63 GB)';
+  const dlBox = document.getElementById('imageDownloadBox');
+  dlBox.classList.toggle('hidden', !S.imageDownloading);
+  if (S.imageDownloading) {
+    const pct = S.imageDownloadTotal > 0
+      ? Math.min(100, Math.round(S.imageDownloadDone * 100 / S.imageDownloadTotal)) : 0;
+    document.getElementById('imageDownloadBar').style.width = pct + '%';
+    document.getElementById('imageDownloadText').textContent =
+      'Baixando modelo… ' + fmtBytes(S.imageDownloadDone) + ' de ' + fmtBytes(S.imageDownloadTotal) + ' (' + pct + '%)';
+  }
+  document.getElementById('btnGenerateImage').disabled = !!S.imageGenerating || !!S.imageDownloading;
+  document.getElementById('btnGenerateImage').textContent = S.imageGenerating
+    ? 'Gerando neste aparelho…' : 'Gerar neste aparelho';
+  document.getElementById('btnCancelImage').classList.toggle('hidden', !S.imageGenerating);
+  const progressBox = document.getElementById('imageProgressBox');
+  progressBox.classList.toggle('hidden', !S.imageGenerating && S.imageProgress !== 100);
+  const progress = S.imageProgress >= 0 ? S.imageProgress : Math.min(92, 8 + (S.imageElapsedSec || 0));
+  document.getElementById('imageProgressBar').style.width = progress + '%';
+  if (S.imageOutputStamp && S.imageOutputStamp !== lastImageStamp) {
+    lastImageStamp = S.imageOutputStamp;
+    const data = Android.imageDataUri();
+    if (data) {
+      const img = document.getElementById('imageResult');
+      img.src = data;
+      img.classList.remove('hidden');
+      document.getElementById('imageActions').classList.remove('hidden');
+    }
+  }
+  const battFree = !!S.batteryUnrestricted;
+  document.getElementById('battOptState').textContent = battFree
+    ? 'liberado (sem restrição)' : 'otimizado (pode ser morto em segundo plano)';
+  const btnBatt = document.getElementById('btnBattOpt');
+  btnBatt.disabled = battFree;
+  btnBatt.className = 'btn' + (battFree ? ' secondary' : '');
+  btnBatt.textContent = battFree
+    ? 'Liberado da otimização de bateria' : 'Liberar da otimização de bateria';
+  document.getElementById('dBattOpt').textContent = battFree
+    ? 'liberado (sem restrição)' : 'otimizado — liberar em Ajustes';
+  document.getElementById('dDevice').textContent = S.device + ' · ' + S.ramGb + ' GB RAM';
+  document.getElementById('dRpc').textContent = S.hasRpc ? (S.rpcRunning ? 'embutido · rodando' : 'embutido') : 'NÃO embutido neste APK';
+  document.getElementById('dLlama').textContent = S.hasLlama ? (S.llamaRunning ? 'embutido · rodando' : 'embutido') : 'NÃO embutido neste APK';
+  document.getElementById('dSd').textContent = S.hasSd
+    ? (S.sdRunning ? 'embutido · rodando' : 'embutido · ' + (S.effectiveBackend || 'CPU'))
+    : 'NÃO embutido neste APK';
+  document.getElementById('dPerf').textContent = perfSummary()
+    + ' · ' + (S.perfThreadsMode === 'manual' ? 'manual' : 'automático');
+  document.getElementById('dBackend').textContent = (S.effectiveBackend || 'CPU')
+    + ' · camadas ' + (S.perfGpuLayers || 'auto')
+    + ' · escolha ' + (S.perfBackend || 'auto');
+  document.getElementById('dVulkan').textContent = S.vulkanVersion
+    ? S.vulkanVersion + (S.vulkanSupported ? ' · suportado' : ' · motor pede 1.2+')
+      + (S.hasVulkanLib ? ' · lib embutida' : ' · lib NÃO embutida')
+    : 'não declarado neste aparelho';
+  document.getElementById('dNpu').textContent = S.npuStatus || '—';
+  document.getElementById('dPerfNotice').textContent = S.perfNotice || 'nenhum';
+  // Ajustes: preenche uma vez a partir do salvo; depois só os textos.
+  document.getElementById('pCores').textContent = (S.cpuCores || '?') + ' núcleos';
+  document.getElementById('pGpu').textContent = S.gpuHint || '—';
+  document.getElementById('pVulkan').textContent = document.getElementById('dVulkan').textContent;
+  document.getElementById('pNpu').textContent = S.npuStatus || '—';
+  document.getElementById('pEffective').textContent = perfSummary();
+  document.getElementById('pNotice').textContent = S.perfNotice || S.backendReason || '';
+  document.getElementById('perfBackendHelp').textContent = S.backendReason || '';
+  document.getElementById('perfThreadsAuto').textContent =
+    'Automático neste aparelho: ' + (S.effectiveThreads || '?')
+    + ' threads de geração, ' + (S.effectiveBatchThreads || '?') + ' de prompt/batch.';
+  const slider = document.getElementById('perfThreads');
+  if (S.cpuCores) slider.max = S.cpuCores;
+  if (!perfInit && S.cpuCores) {
+    perfInit = true;
+    document.getElementById('perfThreadsMode').value = S.perfThreadsMode || 'auto';
+    slider.value = Math.min(S.cpuCores, S.perfThreads || S.effectiveThreads || 4);
+    document.getElementById('perfThreadsVal').textContent = slider.value;
+    document.getElementById('perfBackend').value = S.perfBackend || 'auto';
+    const gl = String(S.perfGpuLayers || 'auto');
+    if (gl === 'auto' || gl === 'all') {
+      document.getElementById('perfGpuLayersMode').value = gl;
+    } else {
+      document.getElementById('perfGpuLayersMode').value = 'manual';
+      document.getElementById('perfLayers').value = gl;
+      document.getElementById('perfLayersVal').textContent = gl;
+    }
+    perfUi();
+  }
+  document.getElementById('dImageModel').textContent = S.imageModelName || 'nenhum';
+  document.getElementById('dImageState').textContent = (S.imageState || '—')
+    + (S.imageGenerating ? ' · ' + (S.imageElapsedSec || 0) + 's' : '');
+  document.getElementById('dError').textContent = S.lastError || 'nenhum';
+  document.getElementById('log').textContent = (S.log || []).slice(-60).join('\n');
+}
+refresh();
+setInterval(refresh, 2500);
+</script>
+</body>
+</html>

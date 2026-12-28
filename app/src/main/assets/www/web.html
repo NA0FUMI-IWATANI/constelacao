@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<link rel="icon" type="image/png" href="favicon.png">
+<title>Constelação — chat do cluster</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html { height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: #eef6ff; height: 100vh; height: 100dvh;
+    height: var(--app-height, 100dvh); overflow: hidden;
+    background:
+      radial-gradient(700px 460px at 12% -5%, rgba(37,99,235,.55), transparent 60%),
+      radial-gradient(800px 560px at 108% 105%, rgba(14,116,233,.40), transparent 60%),
+      linear-gradient(170deg, #071a3d 0%, #04102a 55%, #030b1f 100%);
+    background-attachment: fixed;
+  }
+  /* Coluna com a altura real da viewport: topo fixo, conversa
+     flexível rolando por dentro e caixa de mensagem no rodapé,
+     subindo junto com o teclado (visualViewport no JS). */
+  .wrap {
+    max-width: 860px; margin: 0 auto; height: 100%; min-height: 0;
+    padding: calc(18px + env(safe-area-inset-top)) 16px
+             calc(14px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column;
+  }
+  header { text-align: center; padding-top: 4px; flex: none; }
+  header img { width: 92px; height: 92px; object-fit: contain; }
+  h1 { font-size: 27px; letter-spacing: .3px; }
+  #statusLine { color: #93c5fd; font-size: 14px; margin-top: 4px; line-height: 1.5; }
+  .glass {
+    background: rgba(255,255,255,.07);
+    border: 1px solid rgba(147,197,253,.35);
+    border-radius: 24px;
+    backdrop-filter: blur(18px) saturate(150%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    box-shadow: 0 12px 32px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.25);
+    padding: 18px;
+  }
+  .hidden { display: none !important; }
+  #gate { margin-top: 18px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  #chat { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  #clusterBar, #composer, #attachRow, #attachNotice, #attachHint, footer { flex: none; }
+  #gate h2 { font-size: 18px; margin-bottom: 6px; }
+  .sub { color: #a8c8f5; font-size: 14px; line-height: 1.5; }
+  input[type=text], textarea {
+    width: 100%; padding: 13px 14px; border-radius: 16px; font-size: 16px; color: #fff;
+    background: rgba(2,12,34,.55); border: 1px solid rgba(147,197,253,.4); outline: none;
+    font-family: inherit;
+  }
+  #keyInput { text-align: center; letter-spacing: 6px; font-size: 22px; font-weight: 700; margin-top: 14px; }
+  .btn {
+    display: block; width: 100%; padding: 15px; border: none; border-radius: 20px; cursor: pointer;
+    font-size: 16px; font-weight: 700; color: #fff; margin-top: 14px; font-family: inherit;
+    background: linear-gradient(135deg,#2563eb,#0ea5e9);
+    box-shadow: 0 10px 24px rgba(37,99,235,.45);
+  }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.secondary { background: rgba(255,255,255,.09); border: 1px solid rgba(147,197,253,.45); box-shadow: none; }
+  #gateError { color: #fca5a5; font-size: 14px; margin-top: 10px; min-height: 18px; text-align: center; }
+  .warn {
+    border: 1px solid rgba(251,191,36,.55); background: rgba(251,191,36,.10);
+    border-radius: 18px; padding: 12px 15px; font-size: 13.5px; line-height: 1.5; color: #fde68a; margin-top: 16px;
+  }
+  #clusterBar {
+    margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center;
+    font-size: 13.5px; color: #a8c8f5;
+  }
+  #clusterBar b { color: #eef6ff; }
+  #clusterBar .spacer { flex: 1; }
+  .smallBtn {
+    padding: 8px 14px; border-radius: 999px; cursor: pointer; font-family: inherit;
+    border: 1px solid rgba(147,197,253,.45); background: rgba(255,255,255,.06);
+    color: #dbeafe; font-size: 13.5px; font-weight: 600;
+  }
+  #messages {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    margin-top: 16px; padding: 2px 2px 6px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .msg { max-width: 88%; padding: 13px 16px; border-radius: 20px; line-height: 1.55; font-size: 15.5px; white-space: pre-wrap; word-break: break-word; }
+  .msg.user {
+    align-self: flex-end; color: #fff; border-bottom-right-radius: 6px;
+    background: linear-gradient(135deg,#2563eb,#0ea5e9);
+    box-shadow: 0 8px 20px rgba(37,99,235,.35);
+  }
+  .msg.assistant {
+    align-self: flex-start; border-bottom-left-radius: 6px;
+    background: rgba(255,255,255,.08); border: 1px solid rgba(147,197,253,.35);
+    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+  }
+  .msg .meta { display: block; margin-top: 8px; font-size: 12.5px; color: #93c5fd; }
+  .msg.error { border-color: rgba(252,165,165,.6); color: #fecaca; }
+  #emptyHint { margin: auto 0; text-align: center; color: #7ea8dd; font-size: 14.5px; padding: 26px 10px; line-height: 1.6; }
+  #composer { margin-top: 16px; display: flex; gap: 10px; align-items: flex-end; }
+  #composer textarea { flex: 1; resize: none; min-height: 52px; max-height: 150px; }
+  #btnSend {
+    flex: none; width: 52px; height: 52px; border-radius: 50%; border: none; cursor: pointer;
+    background: linear-gradient(135deg,#2563eb,#0ea5e9); color: #fff;
+    box-shadow: 0 10px 24px rgba(37,99,235,.45);
+    display: flex; align-items: center; justify-content: center;
+  }
+  #btnSend:disabled { opacity: .45; cursor: default; }
+  #btnAttach {
+    flex: none; width: 52px; height: 52px; border-radius: 50%; cursor: pointer;
+    border: 1px solid rgba(147,197,253,.45); background: rgba(255,255,255,.07); color: #dbeafe;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #btnAttach:disabled { opacity: .45; cursor: default; }
+  #btnAttach svg { transition: transform .16s ease; }
+  #btnAttach.open svg { transform: rotate(45deg); }
+  #composer { position: relative; }
+  /* Menu de anexos expansível (referência: app do Muse): o botão +
+     abre Câmera/Fotos/Vídeos/Arquivos acima da caixa de mensagem. */
+  .attachMenu {
+    position: absolute; left: 4px; bottom: calc(100% + 10px); z-index: 40;
+    min-width: 216px; padding: 8px; border-radius: 22px;
+    background: rgba(7,22,52,.92); border: 1px solid rgba(147,197,253,.45);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    box-shadow: 0 18px 44px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.22);
+    transform-origin: 30px 100%;
+    animation: attachMenuIn .16s ease-out;
+  }
+  @keyframes attachMenuIn {
+    from { opacity: 0; transform: translateY(8px) scale(.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .attachMenu button {
+    display: flex; align-items: center; gap: 13px; width: 100%;
+    padding: 13px 14px; border: 0; border-radius: 15px; cursor: pointer;
+    background: transparent; color: #eef6ff; font-family: inherit;
+    font-size: 16px; font-weight: 600; text-align: left;
+  }
+  .attachMenu button:active, .attachMenu button:hover { background: rgba(37,99,235,.35); }
+  .attachMenu button svg { margin: 0; flex: none; color: #dbeafe; }
+
+  #attachRow { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    display: flex; align-items: center; gap: 8px; max-width: 100%;
+    padding: 6px 10px 6px 6px; border-radius: 16px; font-size: 13px;
+    background: rgba(255,255,255,.08); border: 1px solid rgba(147,197,253,.4);
+  }
+  .chip img, .chip video { width: 40px; height: 40px; object-fit: cover; border-radius: 10px; flex: none; background: #04102a; }
+  .chip .cicon {
+    width: 40px; height: 40px; flex: none; border-radius: 10px; color: #7dd3fc;
+    display: flex; align-items: center; justify-content: center; background: rgba(37,99,235,.25);
+  }
+  .chip .cname { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .chip .csize { color: #93c5fd; font-size: 11.5px; }
+  .chip .cremove {
+    flex: none; width: 22px; height: 22px; border: 0; border-radius: 50%; cursor: pointer;
+    background: rgba(255,255,255,.14); color: #fff; font-size: 14px; line-height: 1;
+  }
+  #attachNotice { color: #fca5a5; font-size: 13.5px; margin-top: 10px; line-height: 1.5; }
+  #attachHint { color: #7ea8dd; font-size: 12.5px; margin-top: 10px; line-height: 1.55; }
+  .msg .mattach { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .msg .mattach img, .msg .mattach video { max-width: 210px; max-height: 210px; border-radius: 12px; display: block; }
+  .msg .mfile {
+    display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px; border-radius: 12px;
+    background: rgba(2,12,34,.35); font-size: 13px; font-weight: 600;
+  }
+  .msg .mfile .csize { color: #bfdbfe; font-weight: 400; font-size: 11.5px; }
+  .msg.note {
+    align-self: center; max-width: 94%; font-size: 13px; color: #fde68a; text-align: center;
+    background: rgba(251,191,36,.10); border: 1px solid rgba(251,191,36,.45); padding: 9px 14px;
+  }
+  .toolCard {
+    align-self: flex-start; max-width: 94%; padding: 12px 15px; border-radius: 18px;
+    background: rgba(37,99,235,.14); border: 1px solid rgba(125,211,252,.55);
+    font-size: 14px; line-height: 1.5;
+  }
+  .toolCard .tTitle { font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .toolCard .tTitle svg { flex: none; color: #7dd3fc; }
+  .toolCard .tSummary { color: #bfdbfe; margin-top: 3px; word-break: break-word; }
+  .toolCard .tDetail { color: #93c5fd; font-size: 13px; margin-top: 3px; word-break: break-word; }
+  .toolCard.denied, .toolCard.error { border-color: rgba(252,165,165,.6); background: rgba(220,38,38,.10); }
+  .toolCard .tBtns { display: flex; gap: 10px; margin-top: 11px; }
+  .toolCard .tBtns button {
+    flex: 1; padding: 12px; border-radius: 14px; font-family: inherit;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  .toolCard .tApprove { border: none; color: #fff; background: linear-gradient(135deg,#2563eb,#0ea5e9); }
+  .toolCard .tDeny { border: 1px solid rgba(147,197,253,.5); color: #dbeafe; background: rgba(255,255,255,.07); }
+  .toolCard .tBtns button:disabled { opacity: .45; cursor: default; }
+  footer { text-align: center; color: #6d94c4; font-size: 12.5px; margin-top: 16px; line-height: 1.6; }
+  @media (max-width: 560px) {
+    header img { width: 76px; height: 76px; }
+    h1 { font-size: 24px; }
+    .msg { max-width: 94%; }
+  }
+  /* Teclado aberto / tela baixa: topo compacta, caixa nunca sai. */
+  @media (max-height: 720px) {
+    .wrap { padding-top: calc(10px + env(safe-area-inset-top)); }
+    header { padding-top: 0; }
+    header img { width: 52px; height: 52px; }
+    h1 { font-size: 22px; }
+    #statusLine { font-size: 12.5px; margin-top: 2px; }
+    #clusterBar { margin-top: 10px; padding: 9px 12px !important; font-size: 12.5px; }
+    #composer textarea { max-height: 110px; }
+  }
+  @media (max-height: 560px) {
+    header img { width: 38px; height: 38px; }
+    h1 { font-size: 19px; }
+    #attachHint, footer { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img id="mascot" src="ocioso.gif" alt="Naofumi">
+    <h1>Constelação</h1>
+    <div id="statusLine">● chat do cluster de celulares</div>
+  </header>
+
+  <!-- Porta de entrada: mesma chave da API (código do coordenador) -->
+  <section id="gate" class="glass">
+    <h2>Chave do cluster</h2>
+    <p class="sub">Digite a chave mostrada na tela do Coordenador no app (é o código de 6 dígitos deste aparelho). Sem ela, ninguém conversa com o cluster — nem na rede de casa.</p>
+    <input type="text" id="keyInput" inputmode="numeric" autocomplete="off" maxlength="32" placeholder="••••••">
+    <button class="btn" id="btnEnter" onclick="enter()">Entrar</button>
+    <div id="gateError"></div>
+    <div class="warn"><b>Só rede de casa:</b> esta página mora no celular coordenador. Nunca exponha esta porta na internet (nada de redirecionar no roteador).</div>
+  </section>
+
+  <!-- Chat -->
+  <section id="chat" class="hidden">
+    <div id="clusterBar" class="glass" style="padding:12px 16px">
+      <span>Modelo: <b id="barModel">—</b></span>
+      <span>Trabalhadores: <b id="barWorkers">—</b></span>
+      <span>Motor: <b id="barEngine">—</b></span>
+      <span>Conectores: <b id="barConnectors">—</b></span>
+      <span class="spacer"></span>
+      <button class="smallBtn" onclick="clearChat()">Limpar conversa</button>
+      <button class="smallBtn" onclick="leave()">Sair</button>
+    </div>
+    <div id="messages">
+      <div id="emptyHint">Converse com o modelo do cluster.<br>Quem responde é o GGUF dividido entre os aparelhos pareados.<br>Dá para anexar foto, vídeo e documentos pelo botão +.</div>
+    </div>
+    <div id="attachRow" class="hidden"></div>
+    <div id="attachNotice" class="hidden"></div>
+    <div id="composer">
+      <div id="attachMenu" class="attachMenu hidden" role="menu" aria-label="Anexar">
+      <button onclick="chooseAttach('camera')"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>Câmera</button>
+      <button onclick="chooseAttach('photos')"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.8"/><path d="m21 15-5-5L5 21"/></svg>Fotos</button>
+      <button onclick="chooseAttach('videos')"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="m10 8.5 6 3.5-6 3.5z"/></svg>Vídeos</button>
+      <button onclick="chooseAttach('files')"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>Arquivos</button>
+    </div>
+      <button id="btnAttach" onclick="toggleAttachMenu()" aria-label="Anexar: câmera, fotos, vídeos ou arquivos" aria-haspopup="menu" title="Anexar">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+      </button>
+      <input type="file" id="cameraInput" accept="image/*" capture="environment" class="hidden">
+      <input type="file" id="photoInput" multiple accept="image/*" class="hidden">
+      <input type="file" id="videoInput" multiple accept="video/*" class="hidden">
+      <input type="file" id="fileInput" multiple accept="*/*" class="hidden">
+      <textarea id="chatIn" rows="1" placeholder="Pergunte algo ao cluster…"></textarea>
+      <button id="btnSend" onclick="sendChat()" aria-label="Enviar">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+      </button>
+    </div>
+    <div id="attachHint">Anexos: até 5 por mensagem, 10 MB cada. Foto só é vista se o modelo carregado for de visão; documento de texto entra na conversa; vídeo e PDF o modelo não lê — ficam guardados no coordenador.</div>
+  </section>
+
+  <footer id="pageFoot">Constelação · interface web servida pelo coordenador, só na rede de casa</footer>
+</div>
+
+<script>
+let KEY = sessionStorage.getItem('constelacaoKey') || '';
+let history = [];
+let busy = false;
+let statusTimer = null;
+
+const $ = id => document.getElementById(id);
+
+/* Altura real da viewport: com o teclado aberto a casca encolhe e a
+   caixa de mensagem sobe junto, acima do teclado. */
+function syncAppHeight() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  if (h > 0) document.documentElement.style.setProperty('--app-height', h + 'px');
+}
+syncAppHeight();
+window.addEventListener('resize', syncAppHeight);
+window.addEventListener('orientationchange', () => setTimeout(syncAppHeight, 60));
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', () => {
+    syncAppHeight();
+    if (!$('chat').classList.contains('hidden')) scrollMessages(false);
+  });
+}
+/* A conversa rola por dentro do contêiner dela — nunca a página. */
+function scrollMessages(smooth) {
+  const box = $('messages');
+  if (!box) return;
+  requestAnimationFrame(() => {
+    box.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  });
+}
+
+function authHeaders() { return { 'Authorization': 'Bearer ' + KEY }; }
+
+async function fetchStatus() {
+  const r = await fetch('/api/status', { headers: authHeaders() });
+  if (r.status === 401) throw new Error('chave');
+  if (!r.ok) throw new Error('http ' + r.status);
+  return r.json();
+}
+
+async function enter() {
+  const k = $('keyInput').value.trim();
+  if (!k) { $('gateError').textContent = 'Digite a chave do coordenador.'; return; }
+  KEY = k;
+  $('btnEnter').disabled = true;
+  $('gateError').textContent = '';
+  try {
+    const s = await fetchStatus();
+    sessionStorage.setItem('constelacaoKey', KEY);
+    showChat(s);
+  } catch (e) {
+    KEY = '';
+    $('gateError').textContent = e.message === 'chave'
+      ? 'Chave errada. Confira o código na tela do Coordenador no app.'
+      : 'Não consegui falar com o coordenador (' + e.message + '). O cluster está iniciado?';
+  } finally {
+    $('btnEnter').disabled = false;
+  }
+}
+
+function showChat(s) {
+  $('gate').classList.add('hidden');
+  $('pageFoot').classList.add('hidden');
+  $('chat').classList.remove('hidden');
+  syncAppHeight();
+  scrollMessages(false);
+  applyStatus(s);
+  clearInterval(statusTimer);
+  statusTimer = setInterval(async () => {
+    if (document.hidden) return; // aba oculta não disputa rede/CPU
+    try { applyStatus(await fetchStatus()); } catch (e) { /* mantém o último estado */ }
+  }, 5000);
+  $('chatIn').focus();
+}
+
+function applyStatus(s) {
+  $('barModel').textContent = s.modelName || 'nenhum — escolha no app';
+  const ws = (s.workers || []).filter(w => w.paired);
+  $('barWorkers').textContent = ws.length
+    ? ws.map(w => w.name).join(', ')
+    : 'nenhum (coordenador sozinho)';
+  $('barEngine').textContent = (s.effectiveBackend || 'CPU') + ' · '
+    + (s.effectiveThreads || '?') + ' threads';
+  $('barConnectors').textContent = s.connectorsSummary || 'nenhum ligado';
+  $('statusLine').textContent = s.llamaRunning
+    ? '● ' + (s.coordState || s.mode || 'coordenador')
+    : '● nenhum modelo carregado — escolha um modelo GGUF no app do '
+      + 'coordenador para conversar (a interface web já está no ar)';
+}
+
+function leave() {
+  KEY = '';
+  sessionStorage.removeItem('constelacaoKey');
+  clearInterval(statusTimer);
+  clearChat();
+  $('chat').classList.add('hidden');
+  $('gate').classList.remove('hidden');
+  $('pageFoot').classList.remove('hidden');
+  $('keyInput').value = '';
+}
+
+function clearChat() {
+  history = [];
+  toolCards = {};
+  pending = [];
+  renderPending();
+  showNotice('');
+  $('messages').innerHTML =
+    '<div id="emptyHint">Converse com o modelo do cluster.<br>Quem responde é o GGUF dividido entre os aparelhos pareados.<br>Dá para anexar foto, vídeo e documentos pelo botão +.</div>';
+}
+
+function addMsg(role, text) {
+  const hint = $('emptyHint');
+  if (hint) hint.remove();
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  div.textContent = text;
+  $('messages').appendChild(div);
+  scrollMessages(false);
+  return div;
+}
+
+/* ---------- anexos ---------- */
+/* Como cada tipo viaja (mesmos limites do Aegis Link):
+   - Foto: reduzida no navegador (lado maior 1568px, JPEG) e enviada
+     como data URL em content[].image_url — formato que o llama-server
+     aceita. Só é vista se o modelo carregado for de visão (mmproj).
+   - Documento de texto: conteúdo embutido na mensagem, até 60 mil
+     caracteres, com aviso se cortar.
+   - Vídeo/PDF/binário: sobe para o coordenador (POST /api/anexo, atrás
+     da mesma chave) e fica guardado na pasta anexos/ do app. O modelo
+     NÃO lê esse conteúdo — a conversa diz isso em vez de fingir. */
+const MAX_ATTACH = 5;
+const MAX_ATTACH_BYTES = 10 * 1024 * 1024; // 10 MB por arquivo
+const MAX_TEXT_CHARS = 60000;
+let pending = []; // {file, name, type, size, url}
+
+const ICONS = {
+  video: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>',
+  doc: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>',
+  file: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>'
+};
+
+function fmtSize(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
+  return (n / (1024 * 1024)).toFixed(1).replace('.', ',') + ' MB';
+}
+function isTextFile(a) {
+  if (a.type.indexOf('text/') === 0) return true;
+  if (/^(application\/(json|xml|x-yaml|yaml|javascript))$/.test(a.type)) return true;
+  return /\.(txt|md|csv|json|log|xml|yml|yaml|ini|cfg|js|ts|py|java|kt|html|css|sh|bat|ps1)$/i.test(a.name);
+}
+function attachKind(a) {
+  if (a.type.indexOf('image/') === 0) return 'image';
+  if (a.type.indexOf('video/') === 0) return 'video';
+  if (isTextFile(a)) return 'text';
+  return 'file';
+}
+function showNotice(t) {
+  const n = $('attachNotice');
+  if (t) { n.textContent = t; n.classList.remove('hidden'); }
+  else { n.textContent = ''; n.classList.add('hidden'); }
+}
+
+function renderPending() {
+  const row = $('attachRow');
+  row.innerHTML = '';
+  row.classList.toggle('hidden', !pending.length);
+  pending.forEach((a, i) => {
+    const chip = document.createElement('div');
+    chip.className = 'chip';
+    const kind = attachKind(a);
+    if (kind === 'image') {
+      const im = document.createElement('img'); im.src = a.url; im.alt = '';
+      chip.appendChild(im);
+    } else if (kind === 'video') {
+      const v = document.createElement('video');
+      v.src = a.url; v.muted = true; v.playsInline = true; v.preload = 'metadata';
+      chip.appendChild(v);
+    } else {
+      const ic = document.createElement('span');
+      ic.className = 'cicon';
+      ic.innerHTML = kind === 'text' ? ICONS.doc : ICONS.file;
+      chip.appendChild(ic);
+    }
+    const label = document.createElement('span');
+    const nm = document.createElement('span'); nm.className = 'cname'; nm.textContent = a.name;
+    const sz = document.createElement('span'); sz.className = 'csize'; sz.textContent = fmtSize(a.size);
+    label.appendChild(nm); label.appendChild(document.createElement('br')); label.appendChild(sz);
+    chip.appendChild(label);
+    const rm = document.createElement('button');
+    rm.className = 'cremove'; rm.textContent = '×';
+    rm.setAttribute('aria-label', 'Remover anexo ' + a.name);
+    rm.onclick = () => { URL.revokeObjectURL(pending[i].url); pending.splice(i, 1); renderPending(); };
+    chip.appendChild(rm);
+    row.appendChild(chip);
+  });
+}
+
+function addFiles(fileList) {
+  const refused = [];
+  for (const f of fileList) {
+    if (pending.length >= MAX_ATTACH) {
+      refused.push(f.name + ' (máximo de ' + MAX_ATTACH + ' anexos por mensagem)');
+      continue;
+    }
+    if (f.size > MAX_ATTACH_BYTES) {
+      refused.push(f.name + ' (' + fmtSize(f.size) + ' — o limite é ' + fmtSize(MAX_ATTACH_BYTES) + ' por arquivo)');
+      continue;
+    }
+    if (f.size === 0) { refused.push(f.name + ' (arquivo vazio)'); continue; }
+    pending.push({ file: f, name: f.name || 'arquivo', type: f.type || '', size: f.size, url: URL.createObjectURL(f) });
+  }
+  renderPending();
+  showNotice(refused.length ? 'Não anexei: ' + refused.join('; ') + '.' : '');
+}
+['cameraInput','photoInput','videoInput','fileInput'].forEach(id => {
+  $(id).addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+});
+/* Menu de anexos expansível (como no app do Muse): o botão + abre
+   Câmera/Fotos/Vídeos/Arquivos acima da caixa. No navegador, cada
+   opção filtra o seletor; Câmera usa capture="environment" — onde o
+   navegador não suporta captura, cai para o seletor de imagens. */
+function toggleAttachMenu(force) {
+  const m = $('attachMenu');
+  const open = force !== undefined ? force : m.classList.contains('hidden');
+  m.classList.toggle('hidden', !open);
+  $('btnAttach').classList.toggle('open', open);
+}
+function chooseAttach(kind) {
+  toggleAttachMenu(false);
+  const id = kind === 'camera' ? 'cameraInput'
+    : kind === 'photos' ? 'photoInput'
+    : kind === 'videos' ? 'videoInput' : 'fileInput';
+  $(id).click();
+}
+document.addEventListener('click', e => {
+  const m = $('attachMenu');
+  if (m.classList.contains('hidden')) return;
+  if (!m.contains(e.target) && !$('btnAttach').contains(e.target)) toggleAttachMenu(false);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') toggleAttachMenu(false);
+});
+
+function readAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(new Error('não consegui ler ' + file.name));
+    r.readAsDataURL(file);
+  });
+}
+function readAsText(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(new Error('não consegui ler ' + file.name));
+    r.readAsText(file);
+  });
+}
+/* Foto -> data URL pronto para o image_url. Reduz para no máximo
+   1568px (JPEG) para caber no pedido e no contexto; GIF pequeno
+   vai original. Se não decodificar, manda o arquivo como veio. */
+function imageDataUrl(a) {
+  if (a.type === 'image/gif' && a.size <= 1500 * 1024) return readAsDataUrl(a.file);
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/jpeg', 0.85));
+      } catch (e) { reject(e); }
+    };
+    img.onerror = () => readAsDataUrl(a.file).then(resolve, reject);
+    img.src = a.url;
+  });
+}
+/* Vídeo/PDF/binário: sobe cru para o coordenador guardar em anexos/. */
+async function uploadBinary(a) {
+  const r = await fetch('/api/anexo', {
+    method: 'POST',
+    headers: Object.assign({
+      'Content-Type': a.type || 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(a.name)
+    }, authHeaders()),
+    body: a.file
+  });
+  let d = null;
+  try { d = await r.json(); } catch (e) {}
+  if (r.status === 401) throw new Error('chave recusada ao enviar ' + a.name + ' — saia e entre com a chave atual do coordenador.');
+  if (!r.ok || !d || !d.ok)
+    throw new Error('não consegui guardar ' + a.name + ' no coordenador' + (d && d.error ? ' (' + d.error + ')' : ' (HTTP ' + r.status + ')') + '.');
+  return d; // {ok, name, size, path}
+}
+
+/* Prepara os anexos: {images:[dataUrl], notes:[texto p/ modelo],
+   storedNotes:[aviso honesto p/ conversa]} ou rejeita com mensagem. */
+async function prepareAttachments(list) {
+  const images = [], notes = [], storedNotes = [];
+  for (const a of list) {
+    const kind = attachKind(a);
+    if (kind === 'image') {
+      images.push(await imageDataUrl(a));
+      notes.push('[Foto anexada: ' + a.name + ']');
+    } else if (kind === 'text') {
+      const txt = await readAsText(a.file);
+      const cut = txt.length > MAX_TEXT_CHARS;
+      notes.push('[Documento anexado: ' + a.name + ' (' + fmtSize(a.size) + ')'
+        + (cut ? ', mostrando os primeiros ' + MAX_TEXT_CHARS + ' caracteres' : '')
+        + ']\n```\n' + txt.slice(0, MAX_TEXT_CHARS) + '\n```');
+      if (cut) storedNotes.push(a.name + ' é grande: só os primeiros ' + MAX_TEXT_CHARS + ' caracteres entraram na conversa.');
+    } else {
+      const saved = await uploadBinary(a);
+      notes.push('[Arquivo anexado: ' + a.name + ' (' + (a.type || 'tipo desconhecido') + ', '
+        + fmtSize(a.size) + '). O modelo não lê vídeo nem arquivo binário (PDF etc.); '
+        + 'o arquivo ficou guardado no coordenador em ' + saved.path + '. '
+        + 'Não finja que leu o conteúdo — se perguntarem sobre ele, explique isso.]');
+      storedNotes.push(a.name + ': o modelo não lê este tipo de arquivo — ficou guardado no coordenador em ' + saved.path + '.');
+    }
+  }
+  return { images, notes, storedNotes };
+}
+
+function addUserMsg(text, list) {
+  const hint = $('emptyHint');
+  if (hint) hint.remove();
+  const div = document.createElement('div');
+  div.className = 'msg user';
+  if (list.length) {
+    const row = document.createElement('div');
+    row.className = 'mattach';
+    list.forEach(a => {
+      const kind = attachKind(a);
+      if (kind === 'image') {
+        const im = document.createElement('img'); im.src = a.url; im.alt = a.name;
+        row.appendChild(im);
+      } else if (kind === 'video') {
+        const v = document.createElement('video');
+        v.src = a.url; v.controls = true; v.playsInline = true; v.preload = 'metadata';
+        row.appendChild(v);
+      } else {
+        const f = document.createElement('span');
+        f.className = 'mfile';
+        f.innerHTML = (kind === 'text' ? ICONS.doc : ICONS.file);
+        const nm = document.createElement('span'); nm.textContent = a.name;
+        const sz = document.createElement('span'); sz.className = 'csize'; sz.textContent = fmtSize(a.size);
+        f.appendChild(nm); f.appendChild(sz);
+        row.appendChild(f);
+      }
+    });
+    div.appendChild(row);
+  }
+  if (text) {
+    const s = document.createElement('span');
+    s.textContent = text;
+    div.appendChild(s);
+  }
+  $('messages').appendChild(div);
+  scrollMessages(false);
+  return div;
+}
+
+function addNote(text) {
+  const div = document.createElement('div');
+  div.className = 'msg note';
+  div.textContent = text;
+  $('messages').appendChild(div);
+  scrollMessages(false);
+}
+
+/* Fotos só viajam na mensagem mais recente: reenviar todas a cada
+   turno estouraria o pedido e o contexto. As antigas viram texto. */
+function historyForWire() {
+  let lastImageIdx = -1;
+  history.forEach((m, i) => { if (Array.isArray(m.content)) lastImageIdx = i; });
+  return history.map((m, i) => {
+    if (!Array.isArray(m.content) || i === lastImageIdx) return m;
+    const text = m.content.filter(p => p.type === 'text').map(p => p.text).join('\n');
+    return { role: m.role, content: text + '\n[foto enviada antes nesta conversa]' };
+  });
+}
+
+/* ---------- conectores: cartão de ferramenta/aprovação ----------
+   O coordenador manda eventos constelacao_tool no mesmo fluxo SSE:
+   approval (com botões), running, done, denied, error. Aprovar é um
+   POST separado atrás da mesma chave; o chat fica esperando. */
+let toolCards = {};
+const TOOL_PLUG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6"/><path d="M15 2v6"/><path d="M5 8h14v3a7 7 0 0 1-14 0z"/><path d="M12 18v4"/></svg>';
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+function toolPhaseText(ev) {
+  switch (ev.phase) {
+    case 'approval': return 'quer usar esta ferramenta';
+    case 'running': return 'usando…';
+    case 'done': return 'ferramenta usada';
+    case 'denied': return 'não executado';
+    case 'error': return 'erro na ferramenta';
+    default: return ev.phase;
+  }
+}
+function handleToolEvent(ev, bubble) {
+  const hint = $('emptyHint');
+  if (hint) hint.remove();
+  let card = toolCards[ev.id];
+  if (!card) {
+    card = document.createElement('div');
+    toolCards[ev.id] = card;
+    if (bubble && bubble.parentNode === $('messages'))
+      $('messages').insertBefore(card, bubble);
+    else $('messages').appendChild(card);
+  }
+  card.className = 'toolCard' + (ev.phase === 'denied' || ev.phase === 'error' ? ' ' + ev.phase : '');
+  let html = '<div class="tTitle">' + TOOL_PLUG + '<span>' + escHtml(ev.label || ev.tool)
+    + ' · ' + escHtml(toolPhaseText(ev)) + '</span></div>';
+  if (ev.summary) html += '<div class="tSummary">' + escHtml(ev.summary) + '</div>';
+  if (ev.detail) html += '<div class="tDetail">' + escHtml(ev.detail) + '</div>';
+  card.innerHTML = html;
+  if (ev.phase === 'approval') {
+    const btns = document.createElement('div');
+    btns.className = 'tBtns';
+    const yes = document.createElement('button');
+    yes.className = 'tApprove'; yes.textContent = 'Aprovar';
+    const no = document.createElement('button');
+    no.className = 'tDeny'; no.textContent = 'Não aprovar';
+    yes.onclick = () => decideTool(ev.id, true, btns);
+    no.onclick = () => decideTool(ev.id, false, btns);
+    btns.appendChild(yes); btns.appendChild(no);
+    card.appendChild(btns);
+  }
+  scrollMessages(false);
+}
+async function decideTool(id, approved, btns) {
+  btns.querySelectorAll('button').forEach(b => { b.disabled = true; });
+  try {
+    const r = await fetch('/api/ferramenta/aprovar', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+      body: JSON.stringify({ id: id, approved: approved })
+    });
+    if (!r.ok) {
+      let detail = '';
+      try { detail = (await r.json()).error || ''; } catch (e) {}
+      throw new Error(detail || ('HTTP ' + r.status));
+    }
+  } catch (e) {
+    addNote('Não consegui registrar a aprovação (' + e.message
+      + '). Se o cartão expirar, o modelo responde sem a ferramenta.');
+  }
+}
+
+async function sendChat() {
+  const q = $('chatIn').value.trim();
+  const list = pending.slice();
+  if ((!q && !list.length) || busy) return;
+  busy = true;
+  $('btnSend').disabled = true;
+  $('btnAttach').disabled = true;
+  showNotice('');
+  let prep;
+  try {
+    prep = await prepareAttachments(list);
+  } catch (e) {
+    // Nada foi enviado: texto e anexos ficam para corrigir e tentar de novo.
+    showNotice('Erro no anexo: ' + e.message);
+    busy = false;
+    $('btnSend').disabled = false;
+    $('btnAttach').disabled = false;
+    return;
+  }
+  $('chatIn').value = '';
+  autoGrow();
+  pending = [];
+  renderPending();
+  addUserMsg(q, list);
+  if (prep.storedNotes.length) addNote(prep.storedNotes.join(' '));
+  const text = [q].concat(prep.notes).filter(Boolean).join('\n\n');
+  let content;
+  if (prep.images.length) {
+    content = [{ type: 'text', text: text || 'Veja a foto anexada.' }];
+    prep.images.forEach(u => content.push({ type: 'image_url', image_url: { url: u } }));
+  } else {
+    content = text;
+  }
+  history.push({ role: 'user', content });
+  const bubble = addMsg('assistant', '');
+  $('mascot').src = 'trabalhando.gif';
+  const started = performance.now();
+  let firstTokenAt = 0, pieces = 0, serverTps = 0, answer = '';
+  try {
+    const r = await fetch('/api/chat', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+      body: JSON.stringify({ messages: historyForWire() })
+    });
+    if (r.status === 401) throw new Error('chave recusada — saia e entre com a chave atual do coordenador.');
+    if (!r.ok || !r.body) {
+      let detail = '';
+      try { detail = (await r.json()).error || ''; } catch (e) {}
+      throw new Error(detail || ('o coordenador respondeu HTTP ' + r.status));
+    }
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, idx).trim();
+        buffer = buffer.slice(idx + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') continue;
+        try {
+          const chunk = JSON.parse(data);
+          if (chunk.constelacao_tool) { handleToolEvent(chunk.constelacao_tool, bubble); continue; }
+          const delta = chunk.choices && chunk.choices[0] && chunk.choices[0].delta;
+          const piece = delta && delta.content ? delta.content : '';
+          if (piece) {
+            if (!firstTokenAt) firstTokenAt = performance.now();
+            pieces++;
+            answer += piece;
+            bubble.textContent = answer;
+            scrollMessages(false);
+          }
+          if (chunk.timings && chunk.timings.predicted_per_second)
+            serverTps = chunk.timings.predicted_per_second;
+        } catch (e) { /* linha parcial ou comentário: ignora */ }
+      }
+    }
+    if (!answer) answer = '(o modelo não respondeu nada)';
+    bubble.textContent = answer;
+    history.push({ role: 'assistant', content: answer });
+    const genSec = firstTokenAt ? (performance.now() - firstTokenAt) / 1000 : 0;
+    const tps = serverTps || (genSec > 0.2 && pieces > 1 ? pieces / genSec : 0);
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = (tps ? '≈ ' + tps.toFixed(1) + ' tokens/s · ' : '')
+      + ((performance.now() - started) / 1000).toFixed(1) + 's no total';
+    bubble.appendChild(meta);
+  } catch (e) {
+    bubble.className = 'msg assistant error';
+    bubble.textContent = 'Erro: ' + e.message;
+    history.pop(); // a pergunta não foi respondida; não entra no contexto
+  } finally {
+    busy = false;
+    $('btnSend').disabled = false;
+    $('btnAttach').disabled = false;
+    $('mascot').src = 'ocioso.gif';
+    $('chatIn').focus();
+  }
+}
+
+function autoGrow() {
+  const t = $('chatIn');
+  t.style.height = 'auto';
+  t.style.height = Math.min(150, t.scrollHeight) + 'px';
+}
+$('chatIn').addEventListener('input', autoGrow);
+$('chatIn').addEventListener('focus', () => {
+  syncAppHeight();
+  setTimeout(() => scrollMessages(false), 120);
+  setTimeout(() => scrollMessages(false), 380);
+});
+$('chatIn').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+});
+$('keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') enter(); });
+
+// Pré-carrega o mascote "trabalhando" depois que a página abriu:
+// a troca ao enviar não espera download (e ele fica em cache).
+setTimeout(() => { const i = new Image(); i.src = 'trabalhando.gif'; }, 1200);
+
+// Chave guardada só nesta aba (sessionStorage): fechar a aba esquece.
+if (KEY) {
+  fetchStatus().then(showChat).catch(() => { KEY = ''; sessionStorage.removeItem('constelacaoKey'); });
+}
+</script>
+</body>
+</html>
