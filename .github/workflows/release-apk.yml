@@ -1,0 +1,115 @@
+name: APK da release
+
+# Compila o APK a partir do fonte (build.sh reproduzível) e anexa
+# à release indicada. Existe porque o APK (~228 MiB, voz offline
+# embutida) é grande demais para alguns caminhos de upload manual.
+# Nota: o APK do runner é assinado com a chave debug gerada no
+# runner, então o SHA-256 difere do build local do autor; o hash
+# nas notas da release é atualizado para o do asset anexado.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release que recebe o APK"
+        required: true
+        default: "v0.8.0-teste"
+      force:
+        description: "Substituir o asset se já existir"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: [".github/workflows/release-apk.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-apk
+  cancel-in-progress: false
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      TAG: ${{ inputs.tag || 'v0.8.0-teste' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Conferir se o asset já existe
+        id: check
+        run: |
+          if [ "${{ inputs.force }}" != "true" ] && \
+             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+               --json assets -q '.assets[].name' \
+             | grep -qx 'Constelacao-teste.apk'; then
+            echo "Asset já presente na release $TAG; nada a fazer."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.exists != 'true'
+
+      - uses: actions/setup-java@v4
+        if: steps.check.outputs.exists != 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.exists != 'true'
+        with:
+          python-version: "3.12"
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.check.outputs.exists != 'true'
+        with:
+          gradle-version: "8.14.3"
+
+      - uses: android-actions/setup-android@v3
+        if: steps.check.outputs.exists != 'true'
+
+      - name: Instalar NDK 28, plataforma 36 e ninja
+        if: steps.check.outputs.exists != 'true'
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" \
+            "ndk;28.2.13676358"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" \
+            >> "$GITHUB_ENV"
+          df -h / | tail -1
+
+      - name: Compilar o APK (build.sh)
+        if: steps.check.outputs.exists != 'true'
+        run: bash build.sh
+
+      - name: Conferir o APK gerado
+        if: steps.check.outputs.exists != 'true'
+        run: |
+          ls -la Constelacao-teste.apk
+          sha256sum Constelacao-teste.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging \
+            Constelacao-teste.apk | head -3
+
+      - name: Anexar à release e atualizar o hash nas notas
+        if: steps.check.outputs.exists != 'true'
+        run: |
+          gh release upload "$TAG" Constelacao-teste.apk \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          NEW_SHA="$(sha256sum Constelacao-teste.apk | cut -d' ' -f1)"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json body -q .body > /tmp/notes.md
+          sed -i -E "s/(SHA-256 do APK: )[0-9a-f]{64}/\1$NEW_SHA/" \
+            /tmp/notes.md
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --notes-file /tmp/notes.md
+          {
+            echo "## APK anexado à release $TAG"
+            echo "- Tamanho: $(stat -c%s Constelacao-teste.apk) bytes"
+            echo "- SHA-256: $NEW_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
